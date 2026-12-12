@@ -529,14 +529,14 @@ class CaptureHostApi {
     ;
   }
 
-  Future<CaptureSession> startCaptureSession() async {
+  Future<CaptureSession> startCaptureSession(bool fromHotkey) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.startCaptureSession$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[fromHotkey]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

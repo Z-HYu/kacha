@@ -33,6 +33,7 @@ void main() {
       'checkScreenCapturePermission',
       'startCaptureSession',
       'openScreenCaptureSettings',
+      'endCaptureSession',
     ]) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMessageHandler(
@@ -50,7 +51,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     reply('checkScreenCapturePermission', (_) => [CapturePermission.granted]);
     var attempts = 0;
-    reply('startCaptureSession', (_) {
+    reply('startCaptureSession', (args) {
+      expect(args, [false]);
       attempts++;
       return ['capture-denied', '屏幕录制授权被取消', null];
     });
@@ -86,10 +88,15 @@ void main() {
     await tester.pumpAndSettle();
     for (var i = 0; i < 3; i++) {
       // Exercise the same generated reverse channel used by the Carbon hotkey.
-      tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onGlobalHotkeyTriggered',
-        CaptureFlutterApi.pigeonChannelCodec.encodeMessage(null),
-        (_) {},
+      final response = await tester.binding.defaultBinaryMessenger
+          .handlePlatformMessage(
+            'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onGlobalHotkeyTriggered',
+            CaptureFlutterApi.pigeonChannelCodec.encodeMessage(null),
+            (_) {},
+          );
+      expect(
+        CaptureFlutterApi.pigeonChannelCodec.decodeMessage(response),
+        <Object?>[],
       );
       await tester.pumpAndSettle();
     }
@@ -111,6 +118,69 @@ void main() {
     expect(prompts, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'authorized hotkey opens the editor as a background capture and Escape ends it',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      reply('checkScreenCapturePermission', (_) => [CapturePermission.granted]);
+      var starts = 0, ends = 0;
+      reply('startCaptureSession', (args) {
+        expect(args, [true]);
+        starts++;
+        return [
+          CaptureSession(
+            sessionId: 'background',
+            activeDisplayId: 'display',
+            displays: [
+              DisplaySnapshot(
+                displayId: 'display',
+                textureId: 1,
+                logicalX: 0,
+                logicalY: 0,
+                logicalWidth: 1080,
+                logicalHeight: 740,
+                devicePixelRatio: 2,
+              ),
+            ],
+          ),
+        ];
+      });
+      reply('endCaptureSession', (args) {
+        expect(args, ['background']);
+        ends++;
+        return <Object?>[];
+      });
+      await tester.pumpWidget(const KachaApp());
+      await tester.pumpAndSettle();
+      Future<ByteData?>
+      hotkey() => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onGlobalHotkeyTriggered',
+        CaptureFlutterApi.pigeonChannelCodec.encodeMessage(null),
+        (_) {},
+      );
+      final response = await hotkey();
+      expect(
+        CaptureFlutterApi.pigeonChannelCodec.decodeMessage(response),
+        <Object?>[],
+      );
+      await tester.pumpAndSettle();
+      expect(starts, 1);
+      expect(find.byType(Texture), findsOneWidget);
+      expect(find.text('工作台'), findsNothing);
+      await hotkey();
+      await tester.pumpAndSettle();
+      expect(starts, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(ends, 1);
+      expect(find.byType(Texture), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('unavailable backend disables capture entry points', (
     tester,

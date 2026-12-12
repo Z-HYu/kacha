@@ -912,7 +912,14 @@ void CaptureHostApi::SetUp(
     if (api != nullptr) {
       channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
         try {
-          api->StartCaptureSession([reply](ErrorOr<CaptureSession>&& output) {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_from_hotkey_arg = args.at(0);
+          if (encodable_from_hotkey_arg.IsNull()) {
+            reply(WrapError("from_hotkey_arg unexpectedly null."));
+            return;
+          }
+          const auto& from_hotkey_arg = std::get<bool>(encodable_from_hotkey_arg);
+          api->StartCaptureSession(from_hotkey_arg, [reply](ErrorOr<CaptureSession>&& output) {
             if (output.has_error()) {
               reply(WrapError(output.error()));
               return;

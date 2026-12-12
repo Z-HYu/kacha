@@ -321,7 +321,9 @@ class CaptureHostApi {
   virtual ErrorOr<CaptureCapabilities> Capabilities() = 0;
   virtual ErrorOr<CapturePermission> CheckScreenCapturePermission() = 0;
   virtual std::optional<FlutterError> OpenScreenCaptureSettings() = 0;
-  virtual void StartCaptureSession(std::function<void(ErrorOr<CaptureSession> reply)> result) = 0;
+  virtual void StartCaptureSession(
+    bool from_hotkey,
+    std::function<void(ErrorOr<CaptureSession> reply)> result) = 0;
   virtual std::optional<FlutterError> EndCaptureSession(const std::string& session_id) = 0;
   virtual std::optional<FlutterError> SetSelectionLocked(bool locked) = 0;
   virtual ErrorOr<PixelPatch> SamplePixelPatch(

@@ -17,7 +17,7 @@ kacha::ErrorOr<kacha::CaptureCapabilities> NativeCaptureKitPlugin::Capabilities(
 }
 kacha::ErrorOr<kacha::CapturePermission> NativeCaptureKitPlugin::CheckScreenCapturePermission() { return kacha::CapturePermission::kNotDetermined; }
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::OpenScreenCaptureSettings() { return Pending(); }
-void NativeCaptureKitPlugin::StartCaptureSession(std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result) { result(Pending()); }
+void NativeCaptureKitPlugin::StartCaptureSession(bool, std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result) { result(Pending()); }
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::EndCaptureSession(const std::string&) { return std::nullopt; }
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::SetSelectionLocked(bool) { return Pending(); }
 kacha::ErrorOr<kacha::PixelPatch> NativeCaptureKitPlugin::SamplePixelPatch(const std::string&, const std::string&, double, double, int64_t) { return Pending(); }

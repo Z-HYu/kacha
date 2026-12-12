@@ -504,7 +504,7 @@ protocol CaptureHostApi {
   func capabilities() throws -> CaptureCapabilities
   func checkScreenCapturePermission() throws -> CapturePermission
   func openScreenCaptureSettings() throws
-  func startCaptureSession(completion: @escaping (Result<CaptureSession, Error>) -> Void)
+  func startCaptureSession(fromHotkey: Bool, completion: @escaping (Result<CaptureSession, Error>) -> Void)
   func endCaptureSession(sessionId: String) throws
   func setSelectionLocked(locked: Bool) throws
   func samplePixelPatch(sessionId: String, displayId: String, logicalX: Double, logicalY: Double, radius: Int64) throws -> PixelPatch
@@ -560,8 +560,10 @@ class CaptureHostApiSetup {
     }
     let startCaptureSessionChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.startCaptureSession\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      startCaptureSessionChannel.setMessageHandler { _, reply in
-        api.startCaptureSession { result in
+      startCaptureSessionChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let fromHotkeyArg = args[0] as! Bool
+        api.startCaptureSession(fromHotkey: fromHotkeyArg) { result in
           switch result {
           case .success(let res):
             reply(wrapResult(res))

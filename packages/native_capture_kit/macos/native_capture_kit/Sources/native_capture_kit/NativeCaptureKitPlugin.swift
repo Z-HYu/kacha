@@ -5,6 +5,7 @@ import CoreImage
 import Carbon
 import Vision
 import UniformTypeIdentifiers
+import OSLog
 
 private final class SnapshotTexture: NSObject, FlutterTexture {
   let buffer: CVPixelBuffer
@@ -31,6 +32,12 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   private var requestedScreenPermission = false
   private var permissionReviewRequired = false
   private var selectionLocked = false
+  private var restoreMainAfterCapture = false
+  private var captureFromHotkey = false
+  private var previousApplication: NSRunningApplication?
+  private var noticePanel: NSPanel?
+  private var dismissNotice: DispatchWorkItem?
+  private let hotkeyLogger = Logger(subsystem: "com.kacha.kacha", category: "CaptureHotkey")
   private var frozenWindows: [NSWindow] = []
   private var pins: [NSWindow] = []
   private var mouseTimer: Timer?
@@ -87,16 +94,19 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
   }
 
-  func startCaptureSession(completion: @escaping (Result<CaptureSession, Error>) -> Void) {
+  func startCaptureSession(fromHotkey: Bool, completion: @escaping (Result<CaptureSession, Error>) -> Void) {
     guard !capturing, sessionId == nil else {
       completion(.failure(failure("busy", "已有截图正在进行。"))); return
     }
     guard !permissionReviewRequired, CGPreflightScreenCaptureAccess() else {
-      showMain()
+      if fromHotkey { showCaptureNotice("尚未授权屏幕录制，请从菜单栏打开 Kacha 完成授权。") }
       completion(.failure(failure("permission-required", "尚未获得屏幕录制权限，请点击“开启屏幕录制权限”。如已开启，请退出并重新打开当前应用。")))
       return
     }
     capturing = true
+    captureFromHotkey = fromHotkey
+    restoreMainAfterCapture = !fromHotkey && window?.isVisible == true
+    previousApplication = NSWorkspace.shared.frontmostApplication
     window?.orderOut(nil)
     Task { @MainActor in
       do {
@@ -149,6 +159,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
         }
         capturing = false
         cleanup()
+        if fromHotkey { showCaptureNotice("本次截图未完成，请从菜单栏打开 Kacha 检查屏幕录制权限。") }
         completion(.failure(failure("capture-denied", "截图未完成。请允许屏幕录制权限后重试。\n\(error.localizedDescription)")))
       }
     }
@@ -198,13 +209,23 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   }
   private func cleanup() {
     mouseTimer?.invalidate(); mouseTimer = nil
+    // Hide the editor before restoring its dashboard geometry and Flutter route.
+    window?.orderOut(nil)
     frozenWindows.forEach { $0.close() }; frozenWindows.removeAll()
     if let style = previousStyle { window?.styleMask = style }
     if let frame = previousFrame { window?.setFrame(frame, display: true) }
     window?.level = .normal
     window?.collectionBehavior = [.managed]
     window?.hasShadow = true
-    window?.makeKeyAndOrderFront(nil)
+    if restoreMainAfterCapture {
+      window?.makeKeyAndOrderFront(nil)
+    } else if captureFromHotkey && NSApp.isActive,
+              let previous = previousApplication,
+              previous.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              !previous.isTerminated {
+      previous.activate(options: [])
+    }
+    restoreMainAfterCapture = false; captureFromHotkey = false; previousApplication = nil
     previousStyle = nil; previousFrame = nil
     for frame in frames.values { registrar.textures.unregisterTexture(frame.textureId) }
     frames.removeAll(); sessionId = nil; selectionLocked = false
@@ -356,28 +377,92 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     menu.addItem(withTitle: "退出 Kacha", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     item.menu = menu; statusItem = item
     var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(GetApplicationEventTarget(), { _, _, data in
-      guard let data else { return OSStatus(eventNotHandledErr) }
+    // Use the dispatcher for an AppKit/Flutter process and validate ownership;
+    // other Carbon handlers must still receive events that are not ours.
+    let target = GetEventDispatcherTarget()
+    let installStatus = InstallEventHandler(target, { _, event, data in
+      guard let event, let data else { return OSStatus(eventNotHandledErr) }
+      var id = EventHotKeyID()
+      let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+        EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+      guard status == noErr, id.signature == 0x4B414348, id.id == 1 else {
+        return OSStatus(eventNotHandledErr)
+      }
       let plugin = Unmanaged<NativeCaptureKitPlugin>.fromOpaque(data).takeUnretainedValue()
-      plugin.triggerCapture(); return noErr
+      // Leave the Carbon callback before dispatching through Flutter's messenger.
+      DispatchQueue.main.async { [weak plugin] in plugin?.triggerCapture() }
+      return noErr
     }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &hotKeyHandler)
+    guard installStatus == noErr else {
+      hotkeyLogger.error("Hotkey handler installation failed: \(installStatus)")
+      capture.title = "截取屏幕（快捷键不可用）"
+      return
+    }
     let id = EventHotKeyID(signature: 0x4B414348, id: 1)
-    // Other screenshot tools commonly occupy Command-Shift-A. Advertise only
-    // a successfully registered shortcut, and keep the menu usable on conflict.
+    // Non-exclusive registration can succeed while an exclusive owner suppresses
+    // every event. Exclusive registration surfaces the conflict instead.
     for (modifiers, label) in [(UInt32(cmdKey | shiftKey), "⌘ ⇧ A"),
                               (UInt32(controlKey | optionKey), "⌃ ⌥ A")] {
-      if RegisterEventHotKey(UInt32(kVK_ANSI_A), modifiers, id, GetApplicationEventTarget(), 0, &hotKey) == noErr {
+      let status = RegisterEventHotKey(UInt32(kVK_ANSI_A), modifiers, id, target,
+        OptionBits(kEventHotKeyExclusive), &hotKey)
+      if status == noErr {
         shortcutLabel = label
         capture.title = "截取屏幕（\(label)）"
+        hotkeyLogger.notice("Registered capture shortcut: \(label, privacy: .public)")
         break
       }
+      hotkeyLogger.notice("Shortcut \(label, privacy: .public) unavailable: \(status)")
     }
     if shortcutLabel == nil { capture.title = "截取屏幕（快捷键被占用）" }
   }
   @objc private func triggerCapture() {
     guard !capturing, sessionId == nil else { return }
-    if permissionReviewRequired || !CGPreflightScreenCaptureAccess() { showMain() }
-    events.onGlobalHotkeyTriggered { _ in }
+    hotkeyLogger.notice("Capture shortcut received")
+    if permissionReviewRequired || !CGPreflightScreenCaptureAccess() {
+      showCaptureNotice("尚未授权屏幕录制，请从菜单栏打开 Kacha 完成授权。")
+      return
+    }
+    events.onGlobalHotkeyTriggered { [weak self] result in
+      if case .failure = result {
+        self?.showCaptureNotice("截图暂不可用，请从菜单栏重新打开 Kacha 后重试。")
+      }
+    }
+  }
+
+  // Passive feedback: no activation, key window, dashboard, or permission prompt.
+  private func showCaptureNotice(_ message: String) {
+    dismissNotice?.cancel()
+    noticePanel?.close()
+    guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+    let size = NSSize(width: 430, height: 64)
+    let panel = NSPanel(contentRect: NSRect(x: screen.visibleFrame.midX - size.width / 2,
+      y: screen.visibleFrame.maxY - size.height - 24, width: size.width, height: size.height),
+      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.isReleasedWhenClosed = false
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.hidesOnDeactivate = false
+    panel.ignoresMouseEvents = true
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+    background.material = .hudWindow
+    background.state = .active
+    background.wantsLayer = true
+    background.layer?.cornerRadius = 12
+    let label = NSTextField(wrappingLabelWithString: message)
+    label.frame = NSRect(x: 18, y: 13, width: size.width - 36, height: 38)
+    label.font = .systemFont(ofSize: 13)
+    background.addSubview(label)
+    panel.contentView = background
+    noticePanel = panel
+    panel.orderFrontRegardless()
+    let dismissal = DispatchWorkItem { [weak self, weak panel] in
+      panel?.close()
+      if self?.noticePanel === panel { self?.noticePanel = nil }
+    }
+    dismissNotice = dismissal
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: dismissal)
   }
   @objc private func showMain() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
 }

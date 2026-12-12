@@ -15,7 +15,7 @@ class NativeCaptureKitPlugin : public flutter::Plugin, public kacha::CaptureHost
   kacha::ErrorOr<kacha::CaptureCapabilities> Capabilities() override;
   kacha::ErrorOr<kacha::CapturePermission> CheckScreenCapturePermission() override;
   std::optional<kacha::FlutterError> OpenScreenCaptureSettings() override;
-  void StartCaptureSession(std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result) override;
+  void StartCaptureSession(bool from_hotkey, std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result) override;
   std::optional<kacha::FlutterError> EndCaptureSession(const std::string& session_id) override;
   std::optional<kacha::FlutterError> SetSelectionLocked(bool locked) override;
   kacha::ErrorOr<kacha::PixelPatch> SamplePixelPatch(const std::string& session_id,

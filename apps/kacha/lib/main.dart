@@ -59,6 +59,7 @@ class _KachaHomeState extends State<KachaHome>
   bool busy = false;
   bool? permissionGranted;
   String captureAction = 'copy';
+  bool captureFromHotkey = false;
   final List<String> recent = [];
 
   @override
@@ -118,12 +119,13 @@ class _KachaHomeState extends State<KachaHome>
     }
   }
 
-  Future<void> start([String action = 'copy']) async {
+  Future<void> start({String action = 'copy', bool fromHotkey = false}) async {
     if (busy || session != null || caps?.screenshot != true) return;
     setState(() {
       busy = true;
       error = null;
       captureAction = action;
+      captureFromHotkey = fromHotkey;
     });
     try {
       // Preflight is silent. Only the explicit permission button may prompt.
@@ -136,7 +138,7 @@ class _KachaHomeState extends State<KachaHome>
         });
         return;
       }
-      final result = await api.startCaptureSession();
+      final result = await api.startCaptureSession(fromHotkey);
       if (mounted) {
         setState(() {
           session = result;
@@ -177,7 +179,9 @@ class _KachaHomeState extends State<KachaHome>
   }
 
   Future<void> completed(String path, String action, double scale) async {
-    await cancel();
+    // Show requested OCR results over the capture, not over a resurrected dashboard.
+    final keepOverlayForOcr = captureFromHotkey && action == 'ocr';
+    if (!keepOverlayForOcr) await cancel();
     if (!mounted) return;
     setState(() {
       recent.insert(0, path);
@@ -236,13 +240,14 @@ class _KachaHomeState extends State<KachaHome>
     } catch (e) {
       if (mounted) setState(() => error = readableError(e));
     } finally {
+      if (keepOverlayForOcr) await cancel();
       if (mounted) setState(() => busy = false);
     }
   }
 
   @override
   void onGlobalHotkeyTriggered() {
-    start();
+    start(fromHotkey: true);
   }
 
   @override
@@ -286,6 +291,11 @@ class _KachaHomeState extends State<KachaHome>
         onCancel: cancel,
         onComplete: completed,
       );
+    }
+    // While the native window is repurposed as an overlay, never flash the
+    // dashboard from its previous frame during a background capture.
+    if (busy && captureFromHotkey) {
+      return const ColoredBox(color: Colors.black);
     }
     return Scaffold(
       body: Row(
@@ -569,7 +579,7 @@ class _KachaHomeState extends State<KachaHome>
                           title: '提取文字',
                           subtitle: '中英识别 · 本地完成',
                           onTap: caps?.ocr == true && !busy
-                              ? () => start('ocr')
+                              ? () => start(action: 'ocr')
                               : null,
                         ),
                       ),
@@ -580,7 +590,7 @@ class _KachaHomeState extends State<KachaHome>
                           title: '置顶贴图',
                           subtitle: '把参考内容放在手边',
                           onTap: caps?.pin == true && !busy
-                              ? () => start('pin')
+                              ? () => start(action: 'pin')
                               : null,
                         ),
                       ),

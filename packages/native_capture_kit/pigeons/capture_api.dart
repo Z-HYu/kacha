@@ -92,7 +92,7 @@ abstract class CaptureHostApi {
   CapturePermission checkScreenCapturePermission();
   void openScreenCaptureSettings();
   @async
-  CaptureSession startCaptureSession();
+  CaptureSession startCaptureSession(bool fromHotkey);
   void endCaptureSession(String sessionId);
   void setSelectionLocked(bool locked);
   PixelPatch samplePixelPatch(
