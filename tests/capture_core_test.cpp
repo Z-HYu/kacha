@@ -3,6 +3,21 @@
 #include <iostream>
 using namespace native_capture_kit;
 int main() {
+  Pixels cards;
+  cards.width = 400;
+  cards.height = 300;
+  cards.bgra.assign(400 * 300 * 4, 255);
+  assert(DetectRectangles(cards).empty());
+  for (int y = 60; y < 210; ++y)
+    for (int x = 40; x < 260; ++x) {
+      auto i = static_cast<size_t>(y * cards.width + x) * 4;
+      cards.bgra[i] = cards.bgra[i + 1] = cards.bgra[i + 2] = 80;
+    }
+  const auto blocks = DetectRectangles(cards);
+  assert(std::any_of(blocks.begin(), blocks.end(), [](const BlockRect &r) {
+    return std::abs(r.x - 40) <= 4 && std::abs(r.y - 60) <= 4 &&
+           std::abs(r.width - 220) <= 6 && std::abs(r.height - 150) <= 6;
+  }));
   Pixels original;
   original.width = 240;
   original.height = 1600;

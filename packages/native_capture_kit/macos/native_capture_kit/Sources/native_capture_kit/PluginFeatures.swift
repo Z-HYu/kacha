@@ -126,6 +126,7 @@ extension NativeCaptureKitPlugin {
       let border = NSWindow(contentRect: r, styleMask: .borderless, backing: .buffered, defer: false)
       border.isReleasedWhenClosed = false; border.backgroundColor = .systemGreen
       border.level = .floating; border.ignoresMouseEvents = true
+      border.setAccessibilityElement(false)
       border.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
       border.orderFrontRegardless(); liveWindows.append(border)
     }
@@ -134,7 +135,7 @@ extension NativeCaptureKitPlugin {
       y: max(screen.visibleFrame.minY, rect.minY - h - 8), width: w, height: h),
       styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.title = mode == "scroll" ? "Kacha · 长截图" : "Kacha · \(mode.uppercased()) 录制"
-    panel.isReleasedWhenClosed = false; panel.level = .floating; panel.hidesOnDeactivate = false
+    panel.isReleasedWhenClosed = false; panel.level = .statusBar; panel.hidesOnDeactivate = false
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     let label = NSTextField(labelWithString: mode == "scroll" ? "在绿色边框内向下滚动，完成后保存" : "录制中")
     label.frame = CGRect(x: 12, y: 22, width: 320, height: 22); label.font = .systemFont(ofSize: 12)
@@ -150,7 +151,7 @@ extension NativeCaptureKitPlugin {
       let hint = NSTextField(wrappingLabelWithString: "实时预览\n只向下追加新内容；向上回滚不会重复拼接。\n最多 30,000 像素高 / 3,200 万像素。")
       hint.frame = CGRect(x: 154, y: 68, width: 380, height: 104); panel.contentView?.addSubview(hint)
     }
-    panel.orderFrontRegardless(); liveWindows.append(panel)
+    panel.makeKeyAndOrderFront(nil); liveWindows.append(panel)
     if mode == "mp4" || mode == "mov" {
       let began = Date()
       liveTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -213,7 +214,8 @@ extension NativeCaptureKitPlugin {
         [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
       guard let buffer else { throw failure("memory", "无法分配图片编辑内存。") }
       context.render(CIImage(cgImage: cg), to: buffer)
-      let texture = SnapshotTexture(buffer), textureId = registrar.textures.register(SnapshotTexture(buffer))
+      let texture = SnapshotTexture(buffer)
+      let textureId = registrar.textures.register(texture)
       let descriptor = DisplaySnapshot(displayId: "image", textureId: textureId, logicalX: 0, logicalY: 0,
         logicalWidth: Double(cg.width) / scale, logicalHeight: Double(cg.height) / scale, devicePixelRatio: scale, regions: [])
       frames["image"] = FrozenDisplay(screen: screen, texture: texture, textureId: textureId, image: cg, descriptor: descriptor)

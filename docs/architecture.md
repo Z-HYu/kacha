@@ -8,7 +8,7 @@ Flutter 负责 UI、逻辑坐标和透明矢量标注；Swift 持有原始帧、
 
 当前捕获按屏顺序执行，静态背景需要原生 CGImage；没有宣称完全零拷贝或 100ms 延迟。截图纹理的呈现避免了 Dart 原图复制，但 CGImage/合成需要原生像素内存。高分辨率多屏峰值内存须实机测量。
 
-Pigeon 只发布当前已实现的首版 API；录屏、长截图、书签等在对应实现落地时扩展，不将未实现方法暴露为可用功能。Windows 返回明确的 capabilities=false，生成的 C++ 契约仍参与 CI。
+Pigeon 已扩展连续捕获、滤镜预览、设置、密钥和贴图事件。双端返回各自能力；大图留在原生侧，仅返回纹理或文件路径。Windows 使用 DXGI staging 读取 BGRA，再由 Flutter PixelBufferTexture 呈现，并非 GPU 纹理全程零拷贝。
 
 ## 自动区块选区
 
@@ -26,11 +26,16 @@ macOS 部署目标 15.0。Windows 10 21H2 是 Build **19044**；Build **20348** 
 
 来源：[Microsoft INF platform version mapping](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/inf-manufacturer-section)、[Apple SCScreenshotManager](https://developer.apple.com/documentation/screencapturekit/scscreenshotmanager)。
 
-## 后续里程碑（未完成）
+## 连续采集与设置
 
-- M0 验收：双端 CI 跑通；签名安装后的权限生命周期；多显示器实测；热键冲突的界面提示与可配置按键；100ms 目标与内存基准。
-- M1：Windows DXGI / D3D11 捕获与导出、热键托盘；窗口吸边；可移动 / 调整选区；马赛克、文字标注；Security-Scoped Bookmark 自动保存。
-- M2：Windows OCR / 贴图；macOS SCRecordingOutput + microphone；Windows WGC / MF / WASAPI；宽松许可 GIF 编码器；Pin 右键操作。
-- M3：事件穿透边框与滚动拼接；BYOK AI；SMAppService；安装包、代码签名、公证和商店审查。
+macOS 用 SCStream 配合 SCRecordingOutput 写 MP4/MOV；系统音与麦克风均由 SCStreamConfiguration 显式选择。Windows 用 WGC、Media Foundation H.264/AAC 和 WASAPI；音频按 QPC 时间映射到首视频帧，并在原生侧混音。设备移除、保存失败与显示器变化会恢复可用界面。
 
-所有原始性能目标（100ms 呼出、OCR 500ms、贴图 15MB、录屏同步等）都属于尚待实机验证的验收标准，不是当前成果描述。保留原始附件作为来源，不承诺其兼容性与合规结论。
+长截图用降采样灰度图估计垂直偏移，再按原始物理像素追加新条带。重复/反向帧不追加；无法可靠匹配的帧不前移参考。macOS 条带暂存磁盘，Windows 保存有上限的 BGRA 拼接结果。最终最大 3,200 万像素，不承诺低于 15MB 内存。
+
+GIF 为仓库自写 RGB332 + LZW 流式编码，无 gifski/AGPL 依赖；当前不支持高质量自适应调色板。Swift 与共享 C++ 算法都有原生回归测试。
+
+macOS 自动保存目录采用 Security-Scoped Bookmark，访问结束释放作用域；开机启动用 SMAppService。Windows 偏好位于当前用户注册表，自启用 HKCU Run。密钥只进入系统凭据存储；Dart 仅在用户发送时读取并用于指定 HTTPS 请求。
+
+## 尚待外部条件的验收
+
+Developer ID / Windows 发行签名、公证、MAS 提审需要发行者证书和账户。Windows GUI、麦克风与混音、多屏/混合 DPI、硬件拔插、长时间内存、100ms 呼出和 OCR 500ms 指标需要对应实机测试。CI 成功不能替代这些结果。Windows 录屏保留系统边框；不把隐藏边框权限当作已获授权。

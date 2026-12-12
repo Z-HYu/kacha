@@ -500,7 +500,11 @@ class _CaptureEditorState extends State<CaptureEditor> {
         onKeyEvent: (_, e) => key(e),
         child: Stack(
           children: [
-            Positioned.fill(
+            Positioned(
+              left: 0,
+              top: 0,
+              width: widget.display.logicalWidth,
+              height: widget.display.logicalHeight,
               child: Texture(
                 textureId: redactedTexture ?? widget.display.textureId,
                 filterQuality: FilterQuality.none,

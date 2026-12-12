@@ -234,6 +234,12 @@ struct NativeCaptureKitPlugin::Impl {
       ShowWindow(hwnd, SW_HIDE);
       return 0;
     }
+    if (msg == WM_DISPLAYCHANGE && live) {
+      plugin->FinishLiveCapture(true, [](auto) {});
+      events.OnCaptureInterrupted("显示器配置已改变，录制已取消。", Success,
+                                  Ignore);
+      return 0;
+    }
     if (msg == WM_DISPLAYCHANGE && !session.empty()) {
       Cleanup();
       events.OnCaptureInterrupted("显示器配置已改变，请重新截图。", Success,
@@ -1054,6 +1060,8 @@ void NativeCaptureKitPlugin::StartLiveCapture(
   try {
     if (i.live)
       throw std::runtime_error("已有录制进行中。");
+    if (config.fps() != 30 && config.fps() != 60)
+      throw std::runtime_error("录制帧率必须为 30 或 60。");
     auto &f = i.Get(config.session_id(), config.display_id());
     const auto &values = config.rect();
     if (values.size() != 4)
@@ -1176,6 +1184,18 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
             i->events.OnLiveCaptureCompleted(Utf8(path), mode, Success, Ignore);
             result(Error(e));
           }
+        });
+    } catch (const winrt::hresult_error &e) {
+      auto error = Error(e);
+      if (*alive)
+        i->Dispatch([i, alive, error, result] {
+          if (!*alive)
+            return;
+          i->live.reset();
+          i->finishing_live = false;
+          i->CloseLiveControls();
+          i->events.OnCaptureInterrupted("系统已中断录制。", Success, Ignore);
+          result(error);
         });
     } catch (const std::exception &e) {
       auto error = Error(e);

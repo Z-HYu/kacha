@@ -293,10 +293,19 @@ struct WindowsLive::Impl {
                             (format->wBitsPerSample / 8);
               if (floating && format->wBitsPerSample == 32)
                 memcpy(&value, p, 4);
-              else if (format->wBitsPerSample == 16) {
+              else if (floating && format->wBitsPerSample == 64) {
+                double s;
+                memcpy(&s, p, 8);
+                value = static_cast<float>(s);
+              } else if (format->wBitsPerSample == 16) {
                 int16_t s;
                 memcpy(&s, p, 2);
                 value = s / 32768.0f;
+              } else if (format->wBitsPerSample == 24) {
+                int32_t s = p[0] | (p[1] << 8) | (p[2] << 16);
+                if (s & 0x800000)
+                  s -= 0x1000000;
+                value = s / 8388608.0f;
               } else if (format->wBitsPerSample == 32) {
                 int32_t s;
                 memcpy(&s, p, 4);
