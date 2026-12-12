@@ -27,8 +27,6 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   let context = CIContext(options: [.cacheIntermediates: false])
   var liveCapture: LiveCapture?
   var automaticScroll: AutomaticScroll?
-  var modePanel: CaptureModePanel?
-  var toolbarApplication: NSRunningApplication?
   var liveWindows: [NSWindow] = []
   var liveLabel: NSTextField?
   var livePreview: NSImageView?
@@ -126,9 +124,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     capturing = true
     captureFromHotkey = fromHotkey
     restoreMainAfterCapture = !fromHotkey && window?.isVisible == true
-    previousApplication = fromHotkey ? (toolbarApplication ?? NSWorkspace.shared.frontmostApplication) : NSWorkspace.shared.frontmostApplication
-    toolbarApplication = nil
-    closeCaptureToolbar()
+    previousApplication = NSWorkspace.shared.frontmostApplication
     window?.orderOut(nil)
     Task { @MainActor in
       do {

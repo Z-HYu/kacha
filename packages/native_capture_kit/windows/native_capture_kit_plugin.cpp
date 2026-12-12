@@ -117,7 +117,6 @@ struct NativeCaptureKitPlugin::Impl {
   bool finishing_live = false;
   std::vector<HWND> live_windows;
   HWND live_label = nullptr;
-  HWND mode_toolbar = nullptr, toolbar_previous = nullptr;
   HWND scroll_target = nullptr, scroll_root = nullptr;
   POINT scroll_point{};
   RECT scroll_bounds{};
@@ -165,8 +164,6 @@ struct NativeCaptureKitPlugin::Impl {
   }
   ~Impl() {
     KillTimer(hwnd, kScrollTimer);
-    if (mode_toolbar)
-      DestroyWindow(mode_toolbar);
     *alive = false;
     if (live) {
       try {
@@ -297,67 +294,6 @@ struct NativeCaptureKitPlugin::Impl {
       return 0;
     }
     return std::nullopt;
-  }
-  static LRESULT CALLBACK ToolbarProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
-    auto *i = reinterpret_cast<Impl *>(GetWindowLongPtr(w, GWLP_USERDATA));
-    if (msg == WM_NCCREATE) {
-      i = static_cast<Impl *>(
-          reinterpret_cast<CREATESTRUCT *>(lp)->lpCreateParams);
-      SetWindowLongPtr(w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(i));
-    }
-    if (i && (msg == WM_CLOSE || (msg == WM_KEYDOWN && wp == VK_ESCAPE))) {
-      DestroyWindow(w);
-      i->mode_toolbar = nullptr;
-      return 0;
-    }
-    if (i && msg == WM_COMMAND) {
-      int choice = LOWORD(wp);
-      const char *modes[] = {"copy", "scroll", "mp4", "gif", "ocr"};
-      if (choice >= 1 && choice <= 5) {
-        DestroyWindow(w);
-        i->mode_toolbar = nullptr;
-        if (IsWindow(i->toolbar_previous))
-          SetForegroundWindow(i->toolbar_previous);
-        i->events.OnCaptureModeSelected(modes[choice - 1], Success, Ignore);
-      }
-      return 0;
-    }
-    return DefWindowProc(w, msg, wp, lp);
-  }
-  void Toolbar() {
-    if (!session.empty() || live)
-      return;
-    if (mode_toolbar) {
-      DestroyWindow(mode_toolbar);
-      mode_toolbar = nullptr;
-      return;
-    }
-    toolbar_previous = GetForegroundWindow();
-    WNDCLASSW cls{};
-    cls.lpfnWndProc = ToolbarProc;
-    cls.hInstance = GetModuleHandle(nullptr);
-    cls.lpszClassName = L"KachaCaptureToolbar";
-    cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    cls.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    RegisterClassW(&cls);
-    POINT pt;
-    GetCursorPos(&pt);
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    GetMonitorInfo(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &info);
-    mode_toolbar = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.lpszClassName,
-        L"Kacha · 选择截图方式", WS_CAPTION | WS_SYSMENU,
-        (info.rcWork.left + info.rcWork.right - 650) / 2, info.rcWork.top + 36,
-        650, 110, nullptr, nullptr, cls.hInstance, this);
-    const wchar_t *labels[] = {L"区域截图", L"自动长截图", L"录屏 MP4",
-                               L"动图 GIF", L"提取文字"};
-    for (int n = 0; n < 5; ++n)
-      CreateWindowW(L"BUTTON", labels[n], WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                    12 + n * 126, 18, 118, 40, mode_toolbar,
-                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(n + 1)),
-                    cls.hInstance, nullptr);
-    ShowWindow(mode_toolbar, SW_SHOWNOACTIVATE);
   }
   void ScrollTick() {
     if (!live || finishing_live) {
@@ -1376,11 +1312,6 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
 } // namespace native_capture_kit
 
 namespace native_capture_kit {
-std::optional<kacha::FlutterError>
-NativeCaptureKitPlugin::ShowCaptureToolbar() {
-  impl_->Toolbar();
-  return std::nullopt;
-}
 kacha::ErrorOr<bool> NativeCaptureKitPlugin::RequestAutoScrollAccess() {
   return true;
 }

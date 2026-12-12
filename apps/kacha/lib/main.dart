@@ -330,16 +330,7 @@ class _KachaHomeState extends State<KachaHome>
 
   @override
   void onGlobalHotkeyTriggered() {
-    if (busy || session != null || liveMode != null) return;
-    api.showCaptureToolbar().catchError((Object e) {
-      if (mounted) setState(() => error = readableError(e));
-    });
-  }
-
-  @override
-  void onCaptureModeSelected(String mode) {
-    if (!['copy', 'scroll', 'mp4', 'mov', 'gif', 'ocr'].contains(mode)) return;
-    start(action: mode, fromHotkey: true);
+    start(fromHotkey: true);
   }
 
   @override

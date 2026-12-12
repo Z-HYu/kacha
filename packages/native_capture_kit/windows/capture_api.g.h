@@ -453,7 +453,6 @@ class CaptureHostApi {
   virtual ErrorOr<CaptureCapabilities> Capabilities() = 0;
   virtual ErrorOr<CapturePermission> CheckScreenCapturePermission() = 0;
   virtual std::optional<FlutterError> OpenScreenCaptureSettings() = 0;
-  virtual std::optional<FlutterError> ShowCaptureToolbar() = 0;
   virtual ErrorOr<bool> RequestAutoScrollAccess() = 0;
   virtual void StartCaptureSession(
     bool from_hotkey,
@@ -525,10 +524,6 @@ class CaptureFlutterApi {
     const std::string& message_channel_suffix);
   static const ::flutter::StandardMessageCodec& GetCodec();
   void OnGlobalHotkeyTriggered(
-    std::function<void(void)>&& on_success,
-    std::function<void(const FlutterError&)>&& on_error);
-  void OnCaptureModeSelected(
-    const std::string& mode,
     std::function<void(void)>&& on_success,
     std::function<void(const FlutterError&)>&& on_error);
   void OnActiveDisplayChanged(
