@@ -26,6 +26,10 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   private let events: CaptureFlutterApi
   private let context = CIContext(options: [.cacheIntermediates: false])
   private var frames: [String: FrozenDisplay] = [:]
+  private var regionCache: [String: [CaptureRegion]] = [:]
+  private var regionWaiters: [String: [(Result<[CaptureRegion], Error>) -> Void]] = [:]
+  private var regionRequests: [String: CaptureRegionDetector] = [:]
+  private let regionQueue = DispatchQueue(label: "com.kacha.regions", qos: .userInitiated)
   private var sessionId: String?
   private var activeDisplayId = ""
   private var capturing = false
@@ -114,6 +118,10 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
         // No overlay is shown until every display has been captured successfully.
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+        // Quartz supplies front-to-back window order in the same global coordinate
+        // space as CGDisplayBounds. Read before creating any capture overlays.
+        let windowInfo = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+          kCGNullWindowID) as? [[String: Any]] ?? []
         let screens = NSScreen.screens
         for screen in screens {
           guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
@@ -138,7 +146,19 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
           let descriptor = DisplaySnapshot(displayId: id, textureId: textureId,
             logicalX: screen.frame.minX, logicalY: screen.frame.minY,
             logicalWidth: screen.frame.width, logicalHeight: screen.frame.height,
-            devicePixelRatio: Double(CVPixelBufferGetWidth(buffer)) / screen.frame.width)
+            devicePixelRatio: Double(CVPixelBufferGetWidth(buffer)) / screen.frame.width,
+            regions: windowInfo.compactMap { info in
+              guard let pid = info[kCGWindowOwnerPID as String] as? Int,
+                    pid != ProcessInfo.processInfo.processIdentifier,
+                    info[kCGWindowLayer as String] as? Int == 0,
+                    (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                    let dictionary = info[kCGWindowBounds as String] as? [String: Any],
+                    let rect = CGRect(dictionaryRepresentation: dictionary as CFDictionary),
+                    let local = CaptureRegionGeometry.localWindow(rect,
+                      display: CGDisplayBounds(display.displayID)) else { return nil }
+              return CaptureRegion(x: local.minX, y: local.minY, width: local.width,
+                height: local.height, kind: "window")
+            })
           frames[id] = FrozenDisplay(screen: screen, texture: texture,
             textureId: textureId, image: image, descriptor: descriptor)
         }
@@ -170,6 +190,43 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     cleanup()
   }
   func setSelectionLocked(locked: Bool) throws { selectionLocked = locked }
+
+  func detectCaptureRegions(sessionId: String, displayId: String,
+      completion: @escaping (Result<[CaptureRegion], Error>) -> Void) {
+    let frame: FrozenDisplay
+    do { frame = try frameFor(sessionId, displayId) }
+    catch { completion(.failure(error)); return }
+    if let cached = regionCache[displayId] { completion(.success(cached)); return }
+    if regionWaiters[displayId] != nil {
+      regionWaiters[displayId]?.append(completion); return
+    }
+    regionWaiters[displayId] = [completion]
+    let detector = CaptureRegionDetector()
+    regionRequests[displayId] = detector
+    let image = frame.image
+    let size = CGSize(width: frame.descriptor.logicalWidth, height: frame.descriptor.logicalHeight)
+    let windows = frame.descriptor.regions ?? []
+    regionQueue.async { [weak self] in
+      // Vision analyzes the frozen native image. No screenshot bytes or text
+      // content pass through the bridge, and the editor remains interactive.
+      var regions = windows
+      do {
+        regions += try detector.detect(image: image, size: size).map {
+          CaptureRegion(x: $0.rect.minX, y: $0.rect.minY, width: $0.rect.width,
+            height: $0.rect.height, kind: $0.kind)
+        }
+      } catch {
+        // Recognition failure must not block manual capture or window snapping.
+      }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.sessionId == sessionId else { return }
+        self.regionCache[displayId] = regions
+        self.regionRequests.removeValue(forKey: displayId)
+        let callbacks = self.regionWaiters.removeValue(forKey: displayId) ?? []
+        callbacks.forEach { $0(.success(regions)) }
+      }
+    }
+  }
 
   private func showOverlays() {
     guard let window else { return }
@@ -208,6 +265,11 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     if let frame = frames[activeDisplayId] { window?.setFrame(frame.screen.frame, display: true) }
   }
   private func cleanup() {
+    regionRequests.values.forEach { $0.cancel() }
+    regionRequests.removeAll(); regionCache.removeAll()
+    let callbacks = regionWaiters.values.flatMap { $0 }
+    regionWaiters.removeAll()
+    callbacks.forEach { $0(.failure(failure("expired-session", "截图会话已结束。"))) }
     mouseTimer?.invalidate(); mouseTimer = nil
     // Hide the editor before restoring its dashboard geometry and Flutter route.
     window?.orderOut(nil)

@@ -18,6 +18,8 @@ class NativeCaptureKitPlugin : public flutter::Plugin, public kacha::CaptureHost
   void StartCaptureSession(bool from_hotkey, std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result) override;
   std::optional<kacha::FlutterError> EndCaptureSession(const std::string& session_id) override;
   std::optional<kacha::FlutterError> SetSelectionLocked(bool locked) override;
+  void DetectCaptureRegions(const std::string& session_id, const std::string& display_id,
+    std::function<void(kacha::ErrorOr<flutter::EncodableList>)> result) override;
   kacha::ErrorOr<kacha::PixelPatch> SamplePixelPatch(const std::string& session_id,
     const std::string& display_id, double logical_x, double logical_y, int64_t radius) override;
   void ExportAnnotatedImage(const kacha::ExportRequest& request,

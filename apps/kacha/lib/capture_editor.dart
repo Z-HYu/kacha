@@ -1,6 +1,8 @@
 import 'dart:math' as math;
+import 'capture_regions.dart';
 import 'package:annotation_engine/annotation_engine.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
 
@@ -30,6 +32,13 @@ class _CaptureEditorState extends State<CaptureEditor> {
   final history = AnnotationHistory();
   final focus = FocusNode();
   Rect? selection;
+  List<CaptureRegion> regions = [];
+  List<CaptureRegion> candidates = [];
+  int candidateIndex = 0;
+  bool detecting = true;
+  bool hasCursor = false;
+  CaptureRegion? get candidate =>
+      candidates.isEmpty ? null : candidates[candidateIndex];
   Offset? origin;
   Offset cursor = Offset.zero;
   AnnotationTool tool = AnnotationTool.rectangle;
@@ -46,6 +55,59 @@ class _CaptureEditorState extends State<CaptureEditor> {
     super.initState();
     history.addListener(_refresh);
     focus.requestFocus();
+    regions = widget.display.regions ?? [];
+    loadRegions();
+  }
+
+  Future<void> loadRegions() async {
+    try {
+      final detected = await widget.api.detectCaptureRegions(
+        widget.session.sessionId,
+        widget.display.displayId,
+      );
+      if (!mounted) return;
+      setState(() {
+        regions = detected;
+        if (selection == null && origin == null && hasCursor) {
+          candidates = regionsAt(regions, cursor, bounds);
+          candidateIndex = 0;
+        }
+      });
+    } catch (_) {
+      // Window suggestions and manual selection work even if Vision is unavailable.
+    } finally {
+      if (mounted) setState(() => detecting = false);
+    }
+  }
+
+  void hover(Offset point) {
+    if (exporting || selection != null || origin != null) return;
+    setState(() {
+      cursor = clamp(point);
+      hasCursor = true;
+      candidates = regionsAt(regions, cursor, bounds);
+      candidateIndex = 0;
+    });
+    sample(cursor);
+  }
+
+  void confirmCandidate([Offset? point]) {
+    if (exporting || selection != null || origin != null) return;
+    // Taps can arrive without a hover (trackpad, touch, or freshly opened editor).
+    if (point != null && (!hasCursor || (point - cursor).distance > 2)) {
+      hover(point);
+    }
+    final region = candidate;
+    if (region == null) return;
+    setState(() {
+      selection = pixelAlignedCrop(
+        regionRect(region),
+        bounds,
+        widget.display.devicePixelRatio,
+      );
+      patch = null;
+    });
+    lock(true);
   }
 
   void _refresh() {
@@ -73,7 +135,11 @@ class _CaptureEditorState extends State<CaptureEditor> {
     if (exporting) return;
     final p = clamp(e.localPosition);
     if (selection == null) {
-      origin = p;
+      setState(() {
+        origin = p;
+        candidates = [];
+        patch = null;
+      });
       lock(true);
     } else if (selection!.contains(p)) {
       draft = [p];
@@ -185,6 +251,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
       draft = [];
       origin = null;
       history.clear();
+      candidates = hasCursor ? regionsAt(regions, cursor, bounds) : [];
+      candidateIndex = 0;
     });
     lock(false);
   }
@@ -196,8 +264,21 @@ class _CaptureEditorState extends State<CaptureEditor> {
         HardwareKeyboard.instance.isControlPressed;
     if (e.logicalKey == LogicalKeyboardKey.escape) {
       widget.onCancel();
+    } else if (e.logicalKey == LogicalKeyboardKey.tab && selection == null) {
+      if (candidates.isNotEmpty) {
+        setState(
+          () => candidateIndex =
+              (candidateIndex +
+                  (HardwareKeyboard.instance.isShiftPressed ? -1 : 1)) %
+              candidates.length,
+        );
+      }
     } else if (e.logicalKey == LogicalKeyboardKey.enter) {
-      export(widget.initialAction);
+      if (selection == null) {
+        confirmCandidate();
+      } else {
+        export(widget.initialAction);
+      }
     } else if (ctrl && e.logicalKey == LogicalKeyboardKey.keyZ) {
       HardwareKeyboard.instance.isShiftPressed
           ? history.redo()
@@ -215,6 +296,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
   @override
   Widget build(BuildContext context) {
     final crop = selection;
+    final preview = crop == null && origin == null ? candidate : null;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Focus(
@@ -231,9 +313,21 @@ class _CaptureEditorState extends State<CaptureEditor> {
             Positioned.fill(
               child: MouseRegion(
                 cursor: SystemMouseCursors.precise,
-                onHover: (e) => sample(e.localPosition),
+                onEnter: (e) => hover(e.localPosition),
+                onHover: (e) => hover(e.localPosition),
+                onExit: (_) {
+                  if (selection == null && origin == null) {
+                    setState(() {
+                      candidates = [];
+                      patch = null;
+                      hasCursor = false;
+                    });
+                  }
+                },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  onTapUp: (e) => confirmCandidate(e.localPosition),
+                  dragStartBehavior: DragStartBehavior.down,
                   onPanStart: begin,
                   onPanUpdate: update,
                   onPanEnd: end,
@@ -246,7 +340,10 @@ class _CaptureEditorState extends State<CaptureEditor> {
                   },
                   child: CustomPaint(
                     painter: _EditorPainter(
-                      selection: crop,
+                      selection:
+                          crop ??
+                          (preview == null ? null : regionRect(preview)),
+                      preview: preview != null,
                       items: history.items,
                       draft: draft.length > 1
                           ? Annotation(tool: tool, points: draft, color: color)
@@ -261,11 +358,15 @@ class _CaptureEditorState extends State<CaptureEditor> {
                 top: 42,
                 left: 0,
                 right: 0,
-                child: Center(
-                  child: _pill(
-                    const Text(
-                      '拖动选择截图区域  ·  跨屏移动鼠标切换显示器  ·  Esc 取消',
-                      style: TextStyle(color: Colors.white, fontSize: 13),
+                child: IgnorePointer(
+                  child: Center(
+                    child: _pill(
+                      Text(
+                        preview == null
+                            ? '${detecting ? '正在识别区块 · ' : ''}悬停自动选区 · 点击确认 · 拖动自由框选 · Esc 取消'
+                            : '${regionLabel(preview)} · ${candidateIndex + 1}/${candidates.length} · 点击确认 · Tab 切换区块 · 拖动自由框选',
+                        style: TextStyle(color: Colors.white, fontSize: 13),
+                      ),
                     ),
                   ),
                 ),
@@ -490,7 +591,13 @@ class _CaptureEditorState extends State<CaptureEditor> {
 }
 
 class _EditorPainter extends CustomPainter {
-  _EditorPainter({required this.selection, required this.items, this.draft});
+  _EditorPainter({
+    required this.selection,
+    required this.items,
+    this.draft,
+    this.preview = false,
+  });
+  final bool preview;
   final Rect? selection;
   final List<Annotation> items;
   final Annotation? draft;
@@ -518,18 +625,20 @@ class _EditorPainter extends CustomPainter {
         Paint()
           ..color = const Color(0xFF75D7AB)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1,
+          ..strokeWidth = preview ? 2 : 1,
       );
-      for (final p in [
-        crop.topLeft,
-        crop.topRight,
-        crop.bottomLeft,
-        crop.bottomRight,
-      ]) {
-        canvas.drawRect(
-          Rect.fromCenter(center: p, width: 6, height: 6),
-          Paint()..color = Colors.white,
-        );
+      if (!preview) {
+        for (final p in [
+          crop.topLeft,
+          crop.topRight,
+          crop.bottomLeft,
+          crop.bottomRight,
+        ]) {
+          canvas.drawRect(
+            Rect.fromCenter(center: p, width: 6, height: 6),
+            Paint()..color = Colors.white,
+          );
+        }
       }
     }
   }

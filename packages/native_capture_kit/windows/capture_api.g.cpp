@@ -346,6 +346,24 @@ DisplaySnapshot::DisplaySnapshot(
     logical_height_(logical_height),
     device_pixel_ratio_(device_pixel_ratio) {}
 
+DisplaySnapshot::DisplaySnapshot(
+  const std::string& display_id,
+  int64_t texture_id,
+  double logical_x,
+  double logical_y,
+  double logical_width,
+  double logical_height,
+  double device_pixel_ratio,
+  const EncodableList* regions)
+ : display_id_(display_id),
+    texture_id_(texture_id),
+    logical_x_(logical_x),
+    logical_y_(logical_y),
+    logical_width_(logical_width),
+    logical_height_(logical_height),
+    device_pixel_ratio_(device_pixel_ratio),
+    regions_(regions ? std::optional<EncodableList>(*regions) : std::nullopt) {}
+
 const std::string& DisplaySnapshot::display_id() const {
   return display_id_;
 }
@@ -409,9 +427,22 @@ void DisplaySnapshot::set_device_pixel_ratio(double value_arg) {
 }
 
 
+const EncodableList* DisplaySnapshot::regions() const {
+  return regions_ ? &(*regions_) : nullptr;
+}
+
+void DisplaySnapshot::set_regions(const EncodableList* value_arg) {
+  regions_ = value_arg ? std::optional<EncodableList>(*value_arg) : std::nullopt;
+}
+
+void DisplaySnapshot::set_regions(const EncodableList& value_arg) {
+  regions_ = value_arg;
+}
+
+
 EncodableList DisplaySnapshot::ToEncodableList() const {
   EncodableList list;
-  list.reserve(7);
+  list.reserve(8);
   list.push_back(EncodableValue(display_id_));
   list.push_back(EncodableValue(texture_id_));
   list.push_back(EncodableValue(logical_x_));
@@ -419,6 +450,7 @@ EncodableList DisplaySnapshot::ToEncodableList() const {
   list.push_back(EncodableValue(logical_width_));
   list.push_back(EncodableValue(logical_height_));
   list.push_back(EncodableValue(device_pixel_ratio_));
+  list.push_back(regions_ ? EncodableValue(*regions_) : EncodableValue());
   return list;
 }
 
@@ -431,11 +463,15 @@ DisplaySnapshot DisplaySnapshot::FromEncodableList(const EncodableList& list) {
     std::get<double>(list[4]),
     std::get<double>(list[5]),
     std::get<double>(list[6]));
+  auto& encodable_regions = list[7];
+  if (!encodable_regions.IsNull()) {
+    decoded.set_regions(std::get<EncodableList>(encodable_regions));
+  }
   return decoded;
 }
 
 bool DisplaySnapshot::operator==(const DisplaySnapshot& other) const {
-  return PigeonInternalDeepEquals(display_id_, other.display_id_) && PigeonInternalDeepEquals(texture_id_, other.texture_id_) && PigeonInternalDeepEquals(logical_x_, other.logical_x_) && PigeonInternalDeepEquals(logical_y_, other.logical_y_) && PigeonInternalDeepEquals(logical_width_, other.logical_width_) && PigeonInternalDeepEquals(logical_height_, other.logical_height_) && PigeonInternalDeepEquals(device_pixel_ratio_, other.device_pixel_ratio_);
+  return PigeonInternalDeepEquals(display_id_, other.display_id_) && PigeonInternalDeepEquals(texture_id_, other.texture_id_) && PigeonInternalDeepEquals(logical_x_, other.logical_x_) && PigeonInternalDeepEquals(logical_y_, other.logical_y_) && PigeonInternalDeepEquals(logical_width_, other.logical_width_) && PigeonInternalDeepEquals(logical_height_, other.logical_height_) && PigeonInternalDeepEquals(device_pixel_ratio_, other.device_pixel_ratio_) && PigeonInternalDeepEquals(regions_, other.regions_);
 }
 
 bool DisplaySnapshot::operator!=(const DisplaySnapshot& other) const {
@@ -451,10 +487,113 @@ size_t DisplaySnapshot::Hash() const {
   result = result * 31 + PigeonInternalDeepHash(logical_width_);
   result = result * 31 + PigeonInternalDeepHash(logical_height_);
   result = result * 31 + PigeonInternalDeepHash(device_pixel_ratio_);
+  result = result * 31 + PigeonInternalDeepHash(regions_);
   return result;
 }
 
 size_t PigeonInternalDeepHash(const DisplaySnapshot& v) {
+  return v.Hash();
+}
+
+// CaptureRegion
+
+CaptureRegion::CaptureRegion(
+  double x,
+  double y,
+  double width,
+  double height,
+  const std::string& kind)
+ : x_(x),
+    y_(y),
+    width_(width),
+    height_(height),
+    kind_(kind) {}
+
+double CaptureRegion::x() const {
+  return x_;
+}
+
+void CaptureRegion::set_x(double value_arg) {
+  x_ = value_arg;
+}
+
+
+double CaptureRegion::y() const {
+  return y_;
+}
+
+void CaptureRegion::set_y(double value_arg) {
+  y_ = value_arg;
+}
+
+
+double CaptureRegion::width() const {
+  return width_;
+}
+
+void CaptureRegion::set_width(double value_arg) {
+  width_ = value_arg;
+}
+
+
+double CaptureRegion::height() const {
+  return height_;
+}
+
+void CaptureRegion::set_height(double value_arg) {
+  height_ = value_arg;
+}
+
+
+const std::string& CaptureRegion::kind() const {
+  return kind_;
+}
+
+void CaptureRegion::set_kind(std::string_view value_arg) {
+  kind_ = value_arg;
+}
+
+
+EncodableList CaptureRegion::ToEncodableList() const {
+  EncodableList list;
+  list.reserve(5);
+  list.push_back(EncodableValue(x_));
+  list.push_back(EncodableValue(y_));
+  list.push_back(EncodableValue(width_));
+  list.push_back(EncodableValue(height_));
+  list.push_back(EncodableValue(kind_));
+  return list;
+}
+
+CaptureRegion CaptureRegion::FromEncodableList(const EncodableList& list) {
+  CaptureRegion decoded(
+    std::get<double>(list[0]),
+    std::get<double>(list[1]),
+    std::get<double>(list[2]),
+    std::get<double>(list[3]),
+    std::get<std::string>(list[4]));
+  return decoded;
+}
+
+bool CaptureRegion::operator==(const CaptureRegion& other) const {
+  return PigeonInternalDeepEquals(x_, other.x_) && PigeonInternalDeepEquals(y_, other.y_) && PigeonInternalDeepEquals(width_, other.width_) && PigeonInternalDeepEquals(height_, other.height_) && PigeonInternalDeepEquals(kind_, other.kind_);
+}
+
+bool CaptureRegion::operator!=(const CaptureRegion& other) const {
+  return !(*this == other);
+}
+
+size_t CaptureRegion::Hash() const {
+  size_t result = 1;
+  result = result * 31 + PigeonInternalDeepHash(x_);
+  result = result * 31 + PigeonInternalDeepHash(y_);
+  result = result * 31 + PigeonInternalDeepHash(width_);
+  result = result * 31 + PigeonInternalDeepHash(height_);
+  result = result * 31 + PigeonInternalDeepHash(kind_);
+  return result;
+}
+
+size_t PigeonInternalDeepHash(const CaptureRegion& v) {
   return v.Hash();
 }
 
@@ -776,12 +915,15 @@ EncodableValue PigeonInternalCodecSerializer::ReadValueOfType(
         return CustomEncodableValue(DisplaySnapshot::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
       }
     case 132: {
-        return CustomEncodableValue(CaptureSession::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
+        return CustomEncodableValue(CaptureRegion::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
       }
     case 133: {
-        return CustomEncodableValue(PixelPatch::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
+        return CustomEncodableValue(CaptureSession::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
       }
     case 134: {
+        return CustomEncodableValue(PixelPatch::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
+      }
+    case 135: {
         return CustomEncodableValue(ExportRequest::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
       }
     default:
@@ -808,18 +950,23 @@ void PigeonInternalCodecSerializer::WriteValue(
       WriteValue(EncodableValue(std::any_cast<DisplaySnapshot>(*custom_value).ToEncodableList()), stream);
       return;
     }
-    if (custom_value->type() == typeid(CaptureSession)) {
+    if (custom_value->type() == typeid(CaptureRegion)) {
       stream->WriteByte(132);
+      WriteValue(EncodableValue(std::any_cast<CaptureRegion>(*custom_value).ToEncodableList()), stream);
+      return;
+    }
+    if (custom_value->type() == typeid(CaptureSession)) {
+      stream->WriteByte(133);
       WriteValue(EncodableValue(std::any_cast<CaptureSession>(*custom_value).ToEncodableList()), stream);
       return;
     }
     if (custom_value->type() == typeid(PixelPatch)) {
-      stream->WriteByte(133);
+      stream->WriteByte(134);
       WriteValue(EncodableValue(std::any_cast<PixelPatch>(*custom_value).ToEncodableList()), stream);
       return;
     }
     if (custom_value->type() == typeid(ExportRequest)) {
-      stream->WriteByte(134);
+      stream->WriteByte(135);
       WriteValue(EncodableValue(std::any_cast<ExportRequest>(*custom_value).ToEncodableList()), stream);
       return;
     }
@@ -984,6 +1131,41 @@ void CaptureHostApi::SetUp(
           EncodableList wrapped;
           wrapped.push_back(EncodableValue());
           reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.detectCaptureRegions" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_session_id_arg = args.at(0);
+          if (encodable_session_id_arg.IsNull()) {
+            reply(WrapError("session_id_arg unexpectedly null."));
+            return;
+          }
+          const auto& session_id_arg = std::get<std::string>(encodable_session_id_arg);
+          const auto& encodable_display_id_arg = args.at(1);
+          if (encodable_display_id_arg.IsNull()) {
+            reply(WrapError("display_id_arg unexpectedly null."));
+            return;
+          }
+          const auto& display_id_arg = std::get<std::string>(encodable_display_id_arg);
+          api->DetectCaptureRegions(session_id_arg, display_id_arg, [reply](ErrorOr<EncodableList>&& output) {
+            if (output.has_error()) {
+              reply(WrapError(output.error()));
+              return;
+            }
+            EncodableList wrapped;
+            wrapped.push_back(EncodableValue(std::move(output).TakeValue()));
+            reply(EncodableValue(std::move(wrapped)));
+          });
         } catch (const std::exception& exception) {
           reply(WrapError(exception.what()));
         }

@@ -10,6 +10,7 @@
 - 区域框选、矩形 / 箭头 / 画笔、颜色、撤销 / 重做；Retina 物理像素透明标注层合成。
 - PNG 系统保存对话框、原生剪贴板、11×11 像素放大镜与 HEX 取色。
 - 每屏冻结背景，唯一 Flutter 窗口在未选区时随鼠标迁移；框选后锁定显示器。
+- 自动区块识别：悬停预选窗口、矩形卡片 / 图片边界和文字段落，点击确认；Tab / Shift+Tab 切换嵌套候选，保留自由拖动框选。Vision 在本机异步分析冻结画面，不申请辅助功能权限。
 - 菜单栏常驻、全局 `⌘⇧A`（冲突时自动尝试 `⌃⌥A`，以界面提示为准）、Esc 取消、权限拒绝恢复、显示器配置变化中止会话。
 - Swift Vision 离线中英 OCR、原生置顶贴图（可拖动、关闭）。
 - Melos / Dart workspace、Pigeon Dart / Swift / C++ 生成与双端 GitHub Actions 构建。
@@ -30,6 +31,8 @@ flutter run -d macos
 
 截图中：拖动框选，工具栏选择标注工具；`⌘C` / Enter 复制，`⌘S` 保存，`⌘Z` 撤销，`⌘⇧Z` 重做，Esc 退出。跨显示器选区暂不支持，框选前可移至另一块显示器。
 
+自动选区：移动鼠标高亮候选，单击或 Enter 确认，再按 Enter 复制；Tab 向外切换候选，Shift+Tab 反向切换。优先选择较小的可见区块，窗口按前后遮挡顺序匹配；没有匹配时预选整屏。页面内部识别基于图像边界和文字布局，不读取网页 DOM，低对比度、复杂背景及不规则形状可能漏检，可直接拖动修正。确认后识别结果不会改动当前选区。
+
 ## 工程结构
 
 ```text
@@ -43,6 +46,7 @@ packages/native_capture_kit/  Pigeon IDL、Swift 后端、Windows 能力接口
 dart run pigeon --input packages/native_capture_kit/pigeons/capture_api.dart
 flutter analyze
 flutter test packages/annotation_engine/test apps/kacha/test
+bash scripts/test_macos_regions.sh
 cd apps/kacha && flutter build macos --release
 ```
 

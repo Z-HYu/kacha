@@ -176,6 +176,7 @@ class DisplaySnapshot {
     required this.logicalWidth,
     required this.logicalHeight,
     required this.devicePixelRatio,
+    this.regions,
   });
 
   String displayId;
@@ -192,6 +193,8 @@ class DisplaySnapshot {
 
   double devicePixelRatio;
 
+  List<CaptureRegion>? regions;
+
   List<Object?> _toList() {
     return <Object?>[
       displayId,
@@ -201,6 +204,7 @@ class DisplaySnapshot {
       logicalWidth,
       logicalHeight,
       devicePixelRatio,
+      regions,
     ];
   }
 
@@ -217,6 +221,7 @@ class DisplaySnapshot {
       logicalWidth: result[4]! as double,
       logicalHeight: result[5]! as double,
       devicePixelRatio: result[6]! as double,
+      regions: (result[7] as List<Object?>?)?.cast<CaptureRegion>(),
     );
   }
 
@@ -229,7 +234,67 @@ class DisplaySnapshot {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(displayId, other.displayId) && _deepEquals(textureId, other.textureId) && _deepEquals(logicalX, other.logicalX) && _deepEquals(logicalY, other.logicalY) && _deepEquals(logicalWidth, other.logicalWidth) && _deepEquals(logicalHeight, other.logicalHeight) && _deepEquals(devicePixelRatio, other.devicePixelRatio);
+    return _deepEquals(displayId, other.displayId) && _deepEquals(textureId, other.textureId) && _deepEquals(logicalX, other.logicalX) && _deepEquals(logicalY, other.logicalY) && _deepEquals(logicalWidth, other.logicalWidth) && _deepEquals(logicalHeight, other.logicalHeight) && _deepEquals(devicePixelRatio, other.devicePixelRatio) && _deepEquals(regions, other.regions);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+}
+
+class CaptureRegion {
+  CaptureRegion({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.kind,
+  });
+
+  double x;
+
+  double y;
+
+  double width;
+
+  double height;
+
+  String kind;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      x,
+      y,
+      width,
+      height,
+      kind,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CaptureRegion decode(Object result) {
+    result as List<Object?>;
+    return CaptureRegion(
+      x: result[0]! as double,
+      y: result[1]! as double,
+      width: result[2]! as double,
+      height: result[3]! as double,
+      kind: result[4]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CaptureRegion || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(x, other.x) && _deepEquals(y, other.y) && _deepEquals(width, other.width) && _deepEquals(height, other.height) && _deepEquals(kind, other.kind);
   }
 
   @override
@@ -424,14 +489,17 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is DisplaySnapshot) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    }    else if (value is CaptureSession) {
+    }    else if (value is CaptureRegion) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    }    else if (value is PixelPatch) {
+    }    else if (value is CaptureSession) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    }    else if (value is ExportRequest) {
+    }    else if (value is PixelPatch) {
       buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    }    else if (value is ExportRequest) {
+      buffer.putUint8(135);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -449,10 +517,12 @@ class _PigeonCodec extends StandardMessageCodec {
       case 131:
         return DisplaySnapshot.decode(readValue(buffer)!);
       case 132:
-        return CaptureSession.decode(readValue(buffer)!);
+        return CaptureRegion.decode(readValue(buffer)!);
       case 133:
-        return PixelPatch.decode(readValue(buffer)!);
+        return CaptureSession.decode(readValue(buffer)!);
       case 134:
+        return PixelPatch.decode(readValue(buffer)!);
+      case 135:
         return ExportRequest.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -582,6 +652,25 @@ class CaptureHostApi {
         isNullValid: true,
     )
     ;
+  }
+
+  Future<List<CaptureRegion>> detectCaptureRegions(String sessionId, String displayId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.detectCaptureRegions$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sessionId, displayId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return (pigeonVar_replyValue! as List<Object?>).cast<CaptureRegion>();
   }
 
   Future<PixelPatch> samplePixelPatch(String sessionId, String displayId, double logicalX, double logicalY, int radius) async {

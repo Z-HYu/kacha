@@ -238,6 +238,7 @@ struct DisplaySnapshot: Hashable {
   var logicalWidth: Double
   var logicalHeight: Double
   var devicePixelRatio: Double
+  var regions: [CaptureRegion]? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -249,6 +250,7 @@ struct DisplaySnapshot: Hashable {
     let logicalWidth = pigeonVar_list[4] as! Double
     let logicalHeight = pigeonVar_list[5] as! Double
     let devicePixelRatio = pigeonVar_list[6] as! Double
+    let regions: [CaptureRegion]? = nilOrValue(pigeonVar_list[7])
 
     return DisplaySnapshot(
       displayId: displayId,
@@ -257,7 +259,8 @@ struct DisplaySnapshot: Hashable {
       logicalY: logicalY,
       logicalWidth: logicalWidth,
       logicalHeight: logicalHeight,
-      devicePixelRatio: devicePixelRatio
+      devicePixelRatio: devicePixelRatio,
+      regions: regions
     )
   }
   func toList() -> [Any?] {
@@ -269,13 +272,14 @@ struct DisplaySnapshot: Hashable {
       logicalWidth,
       logicalHeight,
       devicePixelRatio,
+      regions,
     ]
   }
   static func == (lhs: DisplaySnapshot, rhs: DisplaySnapshot) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return deepEqualsCaptureApi(lhs.displayId, rhs.displayId) && deepEqualsCaptureApi(lhs.textureId, rhs.textureId) && deepEqualsCaptureApi(lhs.logicalX, rhs.logicalX) && deepEqualsCaptureApi(lhs.logicalY, rhs.logicalY) && deepEqualsCaptureApi(lhs.logicalWidth, rhs.logicalWidth) && deepEqualsCaptureApi(lhs.logicalHeight, rhs.logicalHeight) && deepEqualsCaptureApi(lhs.devicePixelRatio, rhs.devicePixelRatio)
+    return deepEqualsCaptureApi(lhs.displayId, rhs.displayId) && deepEqualsCaptureApi(lhs.textureId, rhs.textureId) && deepEqualsCaptureApi(lhs.logicalX, rhs.logicalX) && deepEqualsCaptureApi(lhs.logicalY, rhs.logicalY) && deepEqualsCaptureApi(lhs.logicalWidth, rhs.logicalWidth) && deepEqualsCaptureApi(lhs.logicalHeight, rhs.logicalHeight) && deepEqualsCaptureApi(lhs.devicePixelRatio, rhs.devicePixelRatio) && deepEqualsCaptureApi(lhs.regions, rhs.regions)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -287,6 +291,58 @@ struct DisplaySnapshot: Hashable {
     deepHashCaptureApi(value: logicalWidth, hasher: &hasher)
     deepHashCaptureApi(value: logicalHeight, hasher: &hasher)
     deepHashCaptureApi(value: devicePixelRatio, hasher: &hasher)
+    deepHashCaptureApi(value: regions, hasher: &hasher)
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct CaptureRegion: Hashable {
+  var x: Double
+  var y: Double
+  var width: Double
+  var height: Double
+  var kind: String
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> CaptureRegion? {
+    let x = pigeonVar_list[0] as! Double
+    let y = pigeonVar_list[1] as! Double
+    let width = pigeonVar_list[2] as! Double
+    let height = pigeonVar_list[3] as! Double
+    let kind = pigeonVar_list[4] as! String
+
+    return CaptureRegion(
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      kind: kind
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      x,
+      y,
+      width,
+      height,
+      kind,
+    ]
+  }
+  static func == (lhs: CaptureRegion, rhs: CaptureRegion) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return deepEqualsCaptureApi(lhs.x, rhs.x) && deepEqualsCaptureApi(lhs.y, rhs.y) && deepEqualsCaptureApi(lhs.width, rhs.width) && deepEqualsCaptureApi(lhs.height, rhs.height) && deepEqualsCaptureApi(lhs.kind, rhs.kind)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("CaptureRegion")
+    deepHashCaptureApi(value: x, hasher: &hasher)
+    deepHashCaptureApi(value: y, hasher: &hasher)
+    deepHashCaptureApi(value: width, hasher: &hasher)
+    deepHashCaptureApi(value: height, hasher: &hasher)
+    deepHashCaptureApi(value: kind, hasher: &hasher)
   }
 }
 
@@ -447,10 +503,12 @@ private class CaptureApiPigeonCodecReader: FlutterStandardReader {
     case 131:
       return DisplaySnapshot.fromList(self.readValue() as! [Any?])
     case 132:
-      return CaptureSession.fromList(self.readValue() as! [Any?])
+      return CaptureRegion.fromList(self.readValue() as! [Any?])
     case 133:
-      return PixelPatch.fromList(self.readValue() as! [Any?])
+      return CaptureSession.fromList(self.readValue() as! [Any?])
     case 134:
+      return PixelPatch.fromList(self.readValue() as! [Any?])
+    case 135:
       return ExportRequest.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -469,14 +527,17 @@ private class CaptureApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? DisplaySnapshot {
       super.writeByte(131)
       super.writeValue(value.toList())
-    } else if let value = value as? CaptureSession {
+    } else if let value = value as? CaptureRegion {
       super.writeByte(132)
       super.writeValue(value.toList())
-    } else if let value = value as? PixelPatch {
+    } else if let value = value as? CaptureSession {
       super.writeByte(133)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportRequest {
+    } else if let value = value as? PixelPatch {
       super.writeByte(134)
+      super.writeValue(value.toList())
+    } else if let value = value as? ExportRequest {
+      super.writeByte(135)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -507,6 +568,7 @@ protocol CaptureHostApi {
   func startCaptureSession(fromHotkey: Bool, completion: @escaping (Result<CaptureSession, Error>) -> Void)
   func endCaptureSession(sessionId: String) throws
   func setSelectionLocked(locked: Bool) throws
+  func detectCaptureRegions(sessionId: String, displayId: String, completion: @escaping (Result<[CaptureRegion], Error>) -> Void)
   func samplePixelPatch(sessionId: String, displayId: String, logicalX: Double, logicalY: Double, radius: Int64) throws -> PixelPatch
   func exportAnnotatedImage(request: ExportRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func recognizeTextFromFile(imagePath: String, completion: @escaping (Result<String, Error>) -> Void)
@@ -604,6 +666,24 @@ class CaptureHostApiSetup {
       }
     } else {
       setSelectionLockedChannel.setMessageHandler(nil)
+    }
+    let detectCaptureRegionsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.detectCaptureRegions\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      detectCaptureRegionsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sessionIdArg = args[0] as! String
+        let displayIdArg = args[1] as! String
+        api.detectCaptureRegions(sessionId: sessionIdArg, displayId: displayIdArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      detectCaptureRegionsChannel.setMessageHandler(nil)
     }
     let samplePixelPatchChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.samplePixelPatch\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

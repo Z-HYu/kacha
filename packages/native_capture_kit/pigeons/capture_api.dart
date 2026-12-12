@@ -35,6 +35,7 @@ class DisplaySnapshot {
     required this.logicalWidth,
     required this.logicalHeight,
     required this.devicePixelRatio,
+    this.regions,
   });
   String displayId;
   int textureId;
@@ -43,6 +44,24 @@ class DisplaySnapshot {
   double logicalWidth;
   double logicalHeight;
   double devicePixelRatio;
+  List<CaptureRegion>? regions;
+}
+
+// Display-local logical coordinates, with the origin at the top left.
+// Window regions arrive front to back; no window titles or text are transmitted.
+class CaptureRegion {
+  CaptureRegion({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.kind,
+  });
+  double x;
+  double y;
+  double width;
+  double height;
+  String kind;
 }
 
 class CaptureSession {
@@ -95,6 +114,8 @@ abstract class CaptureHostApi {
   CaptureSession startCaptureSession(bool fromHotkey);
   void endCaptureSession(String sessionId);
   void setSelectionLocked(bool locked);
+  @async
+  List<CaptureRegion> detectCaptureRegions(String sessionId, String displayId);
   PixelPatch samplePixelPatch(
     String sessionId,
     String displayId,

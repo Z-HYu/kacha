@@ -112,7 +112,7 @@ class CaptureCapabilities {
 // Generated class from Pigeon that represents data sent in messages.
 class DisplaySnapshot {
  public:
-  // Constructs an object setting all fields.
+  // Constructs an object setting all non-nullable fields.
   explicit DisplaySnapshot(
     const std::string& display_id,
     int64_t texture_id,
@@ -121,6 +121,17 @@ class DisplaySnapshot {
     double logical_width,
     double logical_height,
     double device_pixel_ratio);
+
+  // Constructs an object setting all fields.
+  explicit DisplaySnapshot(
+    const std::string& display_id,
+    int64_t texture_id,
+    double logical_x,
+    double logical_y,
+    double logical_width,
+    double logical_height,
+    double device_pixel_ratio,
+    const ::flutter::EncodableList* regions);
 
   const std::string& display_id() const;
   void set_display_id(std::string_view value_arg);
@@ -143,6 +154,10 @@ class DisplaySnapshot {
   double device_pixel_ratio() const;
   void set_device_pixel_ratio(double value_arg);
 
+  const ::flutter::EncodableList* regions() const;
+  void set_regions(const ::flutter::EncodableList* value_arg);
+  void set_regions(const ::flutter::EncodableList& value_arg);
+
   bool operator==(const DisplaySnapshot& other) const;
   bool operator!=(const DisplaySnapshot& other) const;
   /// Returns a hash code value for the object. This method is supported for the benefit of hash tables.
@@ -160,6 +175,51 @@ class DisplaySnapshot {
   double logical_width_;
   double logical_height_;
   double device_pixel_ratio_;
+  std::optional<::flutter::EncodableList> regions_;
+};
+
+
+// Generated class from Pigeon that represents data sent in messages.
+class CaptureRegion {
+ public:
+  // Constructs an object setting all fields.
+  explicit CaptureRegion(
+    double x,
+    double y,
+    double width,
+    double height,
+    const std::string& kind);
+
+  double x() const;
+  void set_x(double value_arg);
+
+  double y() const;
+  void set_y(double value_arg);
+
+  double width() const;
+  void set_width(double value_arg);
+
+  double height() const;
+  void set_height(double value_arg);
+
+  const std::string& kind() const;
+  void set_kind(std::string_view value_arg);
+
+  bool operator==(const CaptureRegion& other) const;
+  bool operator!=(const CaptureRegion& other) const;
+  /// Returns a hash code value for the object. This method is supported for the benefit of hash tables.
+  size_t Hash() const;
+ private:
+  static CaptureRegion FromEncodableList(const ::flutter::EncodableList& list);
+  ::flutter::EncodableList ToEncodableList() const;
+  friend class CaptureHostApi;
+  friend class CaptureFlutterApi;
+  friend class PigeonInternalCodecSerializer;
+  double x_;
+  double y_;
+  double width_;
+  double height_;
+  std::string kind_;
 };
 
 
@@ -326,6 +386,10 @@ class CaptureHostApi {
     std::function<void(ErrorOr<CaptureSession> reply)> result) = 0;
   virtual std::optional<FlutterError> EndCaptureSession(const std::string& session_id) = 0;
   virtual std::optional<FlutterError> SetSelectionLocked(bool locked) = 0;
+  virtual void DetectCaptureRegions(
+    const std::string& session_id,
+    const std::string& display_id,
+    std::function<void(ErrorOr<::flutter::EncodableList> reply)> result) = 0;
   virtual ErrorOr<PixelPatch> SamplePixelPatch(
     const std::string& session_id,
     const std::string& display_id,

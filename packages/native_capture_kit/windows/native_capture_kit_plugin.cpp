@@ -20,6 +20,8 @@ std::optional<kacha::FlutterError> NativeCaptureKitPlugin::OpenScreenCaptureSett
 void NativeCaptureKitPlugin::StartCaptureSession(bool, std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result) { result(Pending()); }
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::EndCaptureSession(const std::string&) { return std::nullopt; }
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::SetSelectionLocked(bool) { return Pending(); }
+void NativeCaptureKitPlugin::DetectCaptureRegions(const std::string&, const std::string&,
+  std::function<void(kacha::ErrorOr<flutter::EncodableList>)> result) { result(Pending()); }
 kacha::ErrorOr<kacha::PixelPatch> NativeCaptureKitPlugin::SamplePixelPatch(const std::string&, const std::string&, double, double, int64_t) { return Pending(); }
 void NativeCaptureKitPlugin::ExportAnnotatedImage(const kacha::ExportRequest&,
   std::function<void(kacha::ErrorOr<std::optional<std::string>>)> result) { result(Pending()); }
