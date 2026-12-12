@@ -41,6 +41,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   var sessionId: String?
   var activeDisplayId = ""
   var capturing = false
+  var requestedAutoScrollPermission = false
   var requestedScreenPermission = false
   var permissionReviewRequired = false
   var selectionLocked = false

@@ -20,5 +20,9 @@ enum CaptureToolStyle {
     button.bezelColor = primary ? self.primary : surface
     button.contentTintColor = text
     button.font = .systemFont(ofSize: 13, weight: .medium)
+    button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+      .foregroundColor: text,
+      .font: NSFont.systemFont(ofSize: 13, weight: .medium)
+    ])
   }
 }
