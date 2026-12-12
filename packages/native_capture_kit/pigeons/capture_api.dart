@@ -19,11 +19,15 @@ class CaptureCapabilities {
     required this.ocr,
     required this.pin,
     this.captureShortcut,
+    this.liveCapture,
+    this.settings,
   });
   bool screenshot;
   bool ocr;
   bool pin;
   String? captureShortcut;
+  bool? liveCapture;
+  bool? settings;
 }
 
 class DisplaySnapshot {
@@ -93,6 +97,7 @@ class ExportRequest {
     required this.cropRectLogical,
     required this.devicePixelRatio,
     this.annotationOverlayPng,
+    this.redactions,
     required this.saveToFile,
     required this.copyToClipboard,
   });
@@ -101,8 +106,28 @@ class ExportRequest {
   List<double> cropRectLogical;
   double devicePixelRatio;
   Uint8List? annotationOverlayPng;
+  List<CaptureRegion>? redactions;
   bool saveToFile;
   bool copyToClipboard;
+}
+
+class LiveCaptureConfig {
+  LiveCaptureConfig({
+    required this.sessionId,
+    required this.displayId,
+    required this.rect,
+    required this.mode,
+    required this.systemAudio,
+    required this.microphone,
+    required this.fps,
+  });
+  String sessionId;
+  String displayId;
+  List<double> rect;
+  String mode;
+  bool systemAudio;
+  bool microphone;
+  int fps;
 }
 
 @HostApi()
@@ -123,11 +148,30 @@ abstract class CaptureHostApi {
     double logicalY,
     int radius,
   );
+  int renderRedactedPreview(
+    String sessionId,
+    String displayId,
+    List<CaptureRegion> redactions,
+  );
   @async
   String? exportAnnotatedImage(ExportRequest request);
   @async
   String recognizeTextFromFile(String imagePath);
   void createPinWindow(String imagePath, double devicePixelRatio);
+  @async
+  void startLiveCapture(LiveCaptureConfig config);
+  @async
+  String? finishLiveCapture(bool cancel);
+  String getPreferences();
+  @async
+  String updatePreferences(String json);
+  @async
+  String? pickAutoSaveFolder();
+  String getAiKey();
+  void setAiKey(String key);
+  @async
+  CaptureSession editImage(String imagePath);
+  void revealFile(String path);
 }
 
 @FlutterApi()
@@ -135,4 +179,12 @@ abstract class CaptureFlutterApi {
   void onGlobalHotkeyTriggered();
   void onActiveDisplayChanged(String displayId);
   void onCaptureInterrupted(String reason);
+  void onLiveCaptureProgress(
+    String mode,
+    int height,
+    double seconds,
+    String message,
+  );
+  void onLiveCaptureCompleted(String path, String mode);
+  void onPinAction(String path, String action);
 }

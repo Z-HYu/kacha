@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
-enum AnnotationTool { rectangle, arrow, pen }
+enum AnnotationTool { rectangle, arrow, pen, text, mosaic, blur, move }
 
 class Annotation {
   Annotation({
@@ -11,13 +11,31 @@ class Annotation {
     required List<Offset> points,
     this.color = const Color(0xFFFF665C),
     this.width = 3,
+    this.text = '',
   }) : points = List.unmodifiable(points);
   final AnnotationTool tool;
   final List<Offset> points;
   final Color color;
   final double width;
+  final String text;
 
   void paint(Canvas canvas) {
+    if (tool == AnnotationTool.text && points.isNotEmpty) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            color: color,
+            fontSize: width * 6,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: 1000);
+      painter.paint(canvas, points.first);
+      painter.dispose();
+      return;
+    }
     if (points.length < 2) return;
     final paint = Paint()
       ..color = color
@@ -41,6 +59,11 @@ class Annotation {
             paint,
           );
         }
+      case AnnotationTool.text:
+      case AnnotationTool.mosaic:
+      case AnnotationTool.blur:
+      case AnnotationTool.move:
+        break;
       case AnnotationTool.pen:
         final path = Path()..moveTo(a.dx, a.dy);
         for (final p in points.skip(1)) {

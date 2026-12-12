@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
 import 'capture_editor.dart';
+import 'settings_page.dart';
+import 'ai_dialog.dart';
 
 const ink = Color(0xFF202726);
 const accent = Color(0xFF277B62);
@@ -59,6 +61,9 @@ class _KachaHomeState extends State<KachaHome>
   bool busy = false;
   bool? permissionGranted;
   String captureAction = 'copy';
+  String? liveMode;
+  String liveMessage = '';
+  final List<String> recordings = [];
   bool captureFromHotkey = false;
   final List<String> recent = [];
 
@@ -120,7 +125,8 @@ class _KachaHomeState extends State<KachaHome>
   }
 
   Future<void> start({String action = 'copy', bool fromHotkey = false}) async {
-    if (busy || session != null || caps?.screenshot != true) return;
+    if (busy || session != null || liveMode != null || caps?.screenshot != true)
+      return;
     setState(() {
       busy = true;
       error = null;
@@ -180,7 +186,8 @@ class _KachaHomeState extends State<KachaHome>
 
   Future<void> completed(String path, String action, double scale) async {
     // Show requested OCR results over the capture, not over a resurrected dashboard.
-    final keepOverlayForOcr = captureFromHotkey && action == 'ocr';
+    final keepOverlayForOcr =
+        captureFromHotkey && (action == 'ocr' || action == 'ai');
     if (!keepOverlayForOcr) await cancel();
     if (!mounted) return;
     setState(() {
@@ -191,7 +198,13 @@ class _KachaHomeState extends State<KachaHome>
       if (action == 'pin') {
         await api.createPinWindow(path, scale);
       }
-      if (action == 'ocr') {
+      if (!mounted) return;
+      if (action == 'ai') {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => AiDialog(api: api, path: path),
+        );
+      } else if (action == 'ocr') {
         setState(() => busy = true);
         final text = await api.recognizeTextFromFile(path);
         if (!mounted) return;
@@ -246,6 +259,70 @@ class _KachaHomeState extends State<KachaHome>
   }
 
   @override
+  void onLiveCaptureProgress(
+    String mode,
+    int height,
+    double seconds,
+    String message,
+  ) {
+    if (mounted)
+      setState(() {
+        session = null;
+        activeDisplay = null;
+        liveMode = mode;
+        liveMessage = message;
+        busy = false;
+      });
+  }
+
+  @override
+  void onLiveCaptureCompleted(String path, String mode) {
+    if (!mounted) return;
+    setState(() {
+      session = null;
+      activeDisplay = null;
+      liveMode = null;
+      busy = false;
+      if (path.isNotEmpty) {
+        if (mode == 'scroll') {
+          recent.insert(0, path);
+          if (recent.length > 8) recent.removeLast();
+        } else {
+          recordings.insert(0, path);
+          if (recordings.length > 8) recordings.removeLast();
+        }
+      }
+    });
+  }
+
+  @override
+  void onPinAction(String path, String action) {
+    if (busy || session != null || liveMode != null) return;
+    if (action == 'edit') {
+      setState(() => busy = true);
+      api
+          .editImage(path)
+          .then((value) {
+            if (mounted)
+              setState(() {
+                session = value;
+                activeDisplay = value.activeDisplayId;
+                captureAction = 'copy';
+                captureFromHotkey = false;
+              });
+          })
+          .catchError((Object e) {
+            if (mounted) setState(() => error = readableError(e));
+          })
+          .whenComplete(() {
+            if (mounted) setState(() => busy = false);
+          });
+    } else {
+      completed(path, action, 1);
+    }
+  }
+
+  @override
   void onGlobalHotkeyTriggered() {
     start(fromHotkey: true);
   }
@@ -261,6 +338,7 @@ class _KachaHomeState extends State<KachaHome>
       setState(() {
         session = null;
         activeDisplay = null;
+        liveMode = null;
         busy = false;
         error = reason;
       });
@@ -427,7 +505,9 @@ class _KachaHomeState extends State<KachaHome>
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          Platform.isMacOS ? '●  macOS 原生捕获' : 'Windows · 预览版',
+                          Platform.isMacOS
+                              ? '●  macOS 原生捕获'
+                              : '●  Windows 原生捕获',
                           style: const TextStyle(fontSize: 10, color: accent),
                         ),
                       ),
@@ -499,7 +579,7 @@ class _KachaHomeState extends State<KachaHome>
                                     ? (caps?.captureShortcut == null
                                           ? '快捷键已被占用，可使用菜单栏截图'
                                           : '也可以按  ${caps!.captureShortcut}  随时唤起')
-                                    : 'Windows 捕获后端正在开发中',
+                                    : '快捷键：${caps?.captureShortcut ?? '使用托盘截图'}',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: Color(0xFF7C8872),
@@ -596,6 +676,89 @@ class _KachaHomeState extends State<KachaHome>
                       ),
                     ],
                   ),
+                  const SizedBox(height: 20),
+                  if (caps?.liveCapture == true)
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: busy || liveMode != null
+                              ? null
+                              : () => start(action: 'scroll'),
+                          icon: const Icon(Icons.unfold_more),
+                          label: const Text('滚动长截图'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: busy || liveMode != null
+                              ? null
+                              : () => start(action: 'mp4'),
+                          icon: const Icon(Icons.videocam_outlined),
+                          label: const Text('录制 MP4'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: busy || liveMode != null
+                              ? null
+                              : () => start(action: 'mov'),
+                          icon: const Icon(Icons.movie_outlined),
+                          label: const Text('录制 MOV'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: busy || liveMode != null
+                              ? null
+                              : () => start(action: 'gif'),
+                          icon: const Icon(Icons.gif_box_outlined),
+                          label: const Text('录制 GIF'),
+                        ),
+                      ],
+                    ),
+                  if (caps?.settings == true)
+                    Wrap(
+                      spacing: 12,
+                      children: [
+                        TextButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => SettingsPage(api: api),
+                                    ),
+                                  );
+                                  await _load();
+                                },
+                          icon: const Icon(Icons.settings_outlined),
+                          label: const Text('设置'),
+                        ),
+                        TextButton.icon(
+                          onPressed: busy || liveMode != null
+                              ? null
+                              : () => start(action: 'ai'),
+                          icon: const Icon(Icons.auto_awesome_outlined),
+                          label: const Text('截图询问 AI'),
+                        ),
+                      ],
+                    ),
+                  if (liveMode != null)
+                    Card(
+                      child: ListTile(
+                        title: Text(liveMessage),
+                        trailing: TextButton(
+                          onPressed: () => api.finishLiveCapture(false),
+                          child: const Text('完成保存'),
+                        ),
+                      ),
+                    ),
+                  for (final path in recordings)
+                    ListTile(
+                      leading: const Icon(Icons.movie_outlined),
+                      title: Text(path.split(Platform.pathSeparator).last),
+                      trailing: IconButton(
+                        tooltip: '在文件夹中显示',
+                        icon: const Icon(Icons.folder_open),
+                        onPressed: () => api.revealFile(path),
+                      ),
+                    ),
                   const SizedBox(height: 28),
                   Row(
                     children: [

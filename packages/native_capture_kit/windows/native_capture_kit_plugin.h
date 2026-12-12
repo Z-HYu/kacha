@@ -5,12 +5,10 @@
 #include <memory>
 
 namespace native_capture_kit {
-// Compile the same generated contract on Windows from M0. Capabilities are
-// explicit until the DXGI backend is implemented; the UI never offers fake capture.
 class NativeCaptureKitPlugin : public flutter::Plugin, public kacha::CaptureHostApi {
  public:
   static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
-  explicit NativeCaptureKitPlugin(flutter::BinaryMessenger* messenger);
+  explicit NativeCaptureKitPlugin(flutter::PluginRegistrarWindows* registrar);
   ~NativeCaptureKitPlugin() override;
   kacha::ErrorOr<kacha::CaptureCapabilities> Capabilities() override;
   kacha::ErrorOr<kacha::CapturePermission> CheckScreenCapturePermission() override;
@@ -28,8 +26,19 @@ class NativeCaptureKitPlugin : public flutter::Plugin, public kacha::CaptureHost
     std::function<void(kacha::ErrorOr<std::string>)> result) override;
   std::optional<kacha::FlutterError> CreatePinWindow(const std::string& image_path,
     double device_pixel_ratio) override;
+  kacha::ErrorOr<int64_t> RenderRedactedPreview(const std::string&,const std::string&,const flutter::EncodableList&) override;
+  void StartLiveCapture(const kacha::LiveCaptureConfig&,std::function<void(std::optional<kacha::FlutterError>)>) override;
+  void FinishLiveCapture(bool,std::function<void(kacha::ErrorOr<std::optional<std::string>>)>) override;
+  kacha::ErrorOr<std::string> GetPreferences() override;
+  void UpdatePreferences(const std::string&,std::function<void(kacha::ErrorOr<std::string>)>) override;
+  void PickAutoSaveFolder(std::function<void(kacha::ErrorOr<std::optional<std::string>>)>) override;
+  kacha::ErrorOr<std::string> GetAiKey() override;
+  std::optional<kacha::FlutterError> SetAiKey(const std::string&) override;
+  void EditImage(const std::string&,std::function<void(kacha::ErrorOr<kacha::CaptureSession>)>) override;
+  std::optional<kacha::FlutterError> RevealFile(const std::string&) override;
+  struct Impl;
  private:
-  flutter::BinaryMessenger* messenger_;
+  std::unique_ptr<Impl> impl_;
 };
-}  // namespace native_capture_kit
+}
 #endif

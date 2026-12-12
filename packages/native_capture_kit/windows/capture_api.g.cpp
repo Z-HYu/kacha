@@ -239,11 +239,15 @@ CaptureCapabilities::CaptureCapabilities(
   bool screenshot,
   bool ocr,
   bool pin,
-  const std::string* capture_shortcut)
+  const std::string* capture_shortcut,
+  const bool* live_capture,
+  const bool* settings)
  : screenshot_(screenshot),
     ocr_(ocr),
     pin_(pin),
-    capture_shortcut_(capture_shortcut ? std::optional<std::string>(*capture_shortcut) : std::nullopt) {}
+    capture_shortcut_(capture_shortcut ? std::optional<std::string>(*capture_shortcut) : std::nullopt),
+    live_capture_(live_capture ? std::optional<bool>(*live_capture) : std::nullopt),
+    settings_(settings ? std::optional<bool>(*settings) : std::nullopt) {}
 
 bool CaptureCapabilities::screenshot() const {
   return screenshot_;
@@ -285,13 +289,41 @@ void CaptureCapabilities::set_capture_shortcut(std::string_view value_arg) {
 }
 
 
+const bool* CaptureCapabilities::live_capture() const {
+  return live_capture_ ? &(*live_capture_) : nullptr;
+}
+
+void CaptureCapabilities::set_live_capture(const bool* value_arg) {
+  live_capture_ = value_arg ? std::optional<bool>(*value_arg) : std::nullopt;
+}
+
+void CaptureCapabilities::set_live_capture(bool value_arg) {
+  live_capture_ = value_arg;
+}
+
+
+const bool* CaptureCapabilities::settings() const {
+  return settings_ ? &(*settings_) : nullptr;
+}
+
+void CaptureCapabilities::set_settings(const bool* value_arg) {
+  settings_ = value_arg ? std::optional<bool>(*value_arg) : std::nullopt;
+}
+
+void CaptureCapabilities::set_settings(bool value_arg) {
+  settings_ = value_arg;
+}
+
+
 EncodableList CaptureCapabilities::ToEncodableList() const {
   EncodableList list;
-  list.reserve(4);
+  list.reserve(6);
   list.push_back(EncodableValue(screenshot_));
   list.push_back(EncodableValue(ocr_));
   list.push_back(EncodableValue(pin_));
   list.push_back(capture_shortcut_ ? EncodableValue(*capture_shortcut_) : EncodableValue());
+  list.push_back(live_capture_ ? EncodableValue(*live_capture_) : EncodableValue());
+  list.push_back(settings_ ? EncodableValue(*settings_) : EncodableValue());
   return list;
 }
 
@@ -304,11 +336,19 @@ CaptureCapabilities CaptureCapabilities::FromEncodableList(const EncodableList& 
   if (!encodable_capture_shortcut.IsNull()) {
     decoded.set_capture_shortcut(std::get<std::string>(encodable_capture_shortcut));
   }
+  auto& encodable_live_capture = list[4];
+  if (!encodable_live_capture.IsNull()) {
+    decoded.set_live_capture(std::get<bool>(encodable_live_capture));
+  }
+  auto& encodable_settings = list[5];
+  if (!encodable_settings.IsNull()) {
+    decoded.set_settings(std::get<bool>(encodable_settings));
+  }
   return decoded;
 }
 
 bool CaptureCapabilities::operator==(const CaptureCapabilities& other) const {
-  return PigeonInternalDeepEquals(screenshot_, other.screenshot_) && PigeonInternalDeepEquals(ocr_, other.ocr_) && PigeonInternalDeepEquals(pin_, other.pin_) && PigeonInternalDeepEquals(capture_shortcut_, other.capture_shortcut_);
+  return PigeonInternalDeepEquals(screenshot_, other.screenshot_) && PigeonInternalDeepEquals(ocr_, other.ocr_) && PigeonInternalDeepEquals(pin_, other.pin_) && PigeonInternalDeepEquals(capture_shortcut_, other.capture_shortcut_) && PigeonInternalDeepEquals(live_capture_, other.live_capture_) && PigeonInternalDeepEquals(settings_, other.settings_);
 }
 
 bool CaptureCapabilities::operator!=(const CaptureCapabilities& other) const {
@@ -321,6 +361,8 @@ size_t CaptureCapabilities::Hash() const {
   result = result * 31 + PigeonInternalDeepHash(ocr_);
   result = result * 31 + PigeonInternalDeepHash(pin_);
   result = result * 31 + PigeonInternalDeepHash(capture_shortcut_);
+  result = result * 31 + PigeonInternalDeepHash(live_capture_);
+  result = result * 31 + PigeonInternalDeepHash(settings_);
   return result;
 }
 
@@ -767,6 +809,7 @@ ExportRequest::ExportRequest(
   const EncodableList& crop_rect_logical,
   double device_pixel_ratio,
   const std::vector<uint8_t>* annotation_overlay_png,
+  const EncodableList* redactions,
   bool save_to_file,
   bool copy_to_clipboard)
  : session_id_(session_id),
@@ -774,6 +817,7 @@ ExportRequest::ExportRequest(
     crop_rect_logical_(crop_rect_logical),
     device_pixel_ratio_(device_pixel_ratio),
     annotation_overlay_png_(annotation_overlay_png ? std::optional<std::vector<uint8_t>>(*annotation_overlay_png) : std::nullopt),
+    redactions_(redactions ? std::optional<EncodableList>(*redactions) : std::nullopt),
     save_to_file_(save_to_file),
     copy_to_clipboard_(copy_to_clipboard) {}
 
@@ -826,6 +870,19 @@ void ExportRequest::set_annotation_overlay_png(const std::vector<uint8_t>& value
 }
 
 
+const EncodableList* ExportRequest::redactions() const {
+  return redactions_ ? &(*redactions_) : nullptr;
+}
+
+void ExportRequest::set_redactions(const EncodableList* value_arg) {
+  redactions_ = value_arg ? std::optional<EncodableList>(*value_arg) : std::nullopt;
+}
+
+void ExportRequest::set_redactions(const EncodableList& value_arg) {
+  redactions_ = value_arg;
+}
+
+
 bool ExportRequest::save_to_file() const {
   return save_to_file_;
 }
@@ -846,12 +903,13 @@ void ExportRequest::set_copy_to_clipboard(bool value_arg) {
 
 EncodableList ExportRequest::ToEncodableList() const {
   EncodableList list;
-  list.reserve(7);
+  list.reserve(8);
   list.push_back(EncodableValue(session_id_));
   list.push_back(EncodableValue(display_id_));
   list.push_back(EncodableValue(crop_rect_logical_));
   list.push_back(EncodableValue(device_pixel_ratio_));
   list.push_back(annotation_overlay_png_ ? EncodableValue(*annotation_overlay_png_) : EncodableValue());
+  list.push_back(redactions_ ? EncodableValue(*redactions_) : EncodableValue());
   list.push_back(EncodableValue(save_to_file_));
   list.push_back(EncodableValue(copy_to_clipboard_));
   return list;
@@ -863,17 +921,21 @@ ExportRequest ExportRequest::FromEncodableList(const EncodableList& list) {
     std::get<std::string>(list[1]),
     std::get<EncodableList>(list[2]),
     std::get<double>(list[3]),
-    std::get<bool>(list[5]),
-    std::get<bool>(list[6]));
+    std::get<bool>(list[6]),
+    std::get<bool>(list[7]));
   auto& encodable_annotation_overlay_png = list[4];
   if (!encodable_annotation_overlay_png.IsNull()) {
     decoded.set_annotation_overlay_png(std::get<std::vector<uint8_t>>(encodable_annotation_overlay_png));
+  }
+  auto& encodable_redactions = list[5];
+  if (!encodable_redactions.IsNull()) {
+    decoded.set_redactions(std::get<EncodableList>(encodable_redactions));
   }
   return decoded;
 }
 
 bool ExportRequest::operator==(const ExportRequest& other) const {
-  return PigeonInternalDeepEquals(session_id_, other.session_id_) && PigeonInternalDeepEquals(display_id_, other.display_id_) && PigeonInternalDeepEquals(crop_rect_logical_, other.crop_rect_logical_) && PigeonInternalDeepEquals(device_pixel_ratio_, other.device_pixel_ratio_) && PigeonInternalDeepEquals(annotation_overlay_png_, other.annotation_overlay_png_) && PigeonInternalDeepEquals(save_to_file_, other.save_to_file_) && PigeonInternalDeepEquals(copy_to_clipboard_, other.copy_to_clipboard_);
+  return PigeonInternalDeepEquals(session_id_, other.session_id_) && PigeonInternalDeepEquals(display_id_, other.display_id_) && PigeonInternalDeepEquals(crop_rect_logical_, other.crop_rect_logical_) && PigeonInternalDeepEquals(device_pixel_ratio_, other.device_pixel_ratio_) && PigeonInternalDeepEquals(annotation_overlay_png_, other.annotation_overlay_png_) && PigeonInternalDeepEquals(redactions_, other.redactions_) && PigeonInternalDeepEquals(save_to_file_, other.save_to_file_) && PigeonInternalDeepEquals(copy_to_clipboard_, other.copy_to_clipboard_);
 }
 
 bool ExportRequest::operator!=(const ExportRequest& other) const {
@@ -887,12 +949,143 @@ size_t ExportRequest::Hash() const {
   result = result * 31 + PigeonInternalDeepHash(crop_rect_logical_);
   result = result * 31 + PigeonInternalDeepHash(device_pixel_ratio_);
   result = result * 31 + PigeonInternalDeepHash(annotation_overlay_png_);
+  result = result * 31 + PigeonInternalDeepHash(redactions_);
   result = result * 31 + PigeonInternalDeepHash(save_to_file_);
   result = result * 31 + PigeonInternalDeepHash(copy_to_clipboard_);
   return result;
 }
 
 size_t PigeonInternalDeepHash(const ExportRequest& v) {
+  return v.Hash();
+}
+
+// LiveCaptureConfig
+
+LiveCaptureConfig::LiveCaptureConfig(
+  const std::string& session_id,
+  const std::string& display_id,
+  const EncodableList& rect,
+  const std::string& mode,
+  bool system_audio,
+  bool microphone,
+  int64_t fps)
+ : session_id_(session_id),
+    display_id_(display_id),
+    rect_(rect),
+    mode_(mode),
+    system_audio_(system_audio),
+    microphone_(microphone),
+    fps_(fps) {}
+
+const std::string& LiveCaptureConfig::session_id() const {
+  return session_id_;
+}
+
+void LiveCaptureConfig::set_session_id(std::string_view value_arg) {
+  session_id_ = value_arg;
+}
+
+
+const std::string& LiveCaptureConfig::display_id() const {
+  return display_id_;
+}
+
+void LiveCaptureConfig::set_display_id(std::string_view value_arg) {
+  display_id_ = value_arg;
+}
+
+
+const EncodableList& LiveCaptureConfig::rect() const {
+  return rect_;
+}
+
+void LiveCaptureConfig::set_rect(const EncodableList& value_arg) {
+  rect_ = value_arg;
+}
+
+
+const std::string& LiveCaptureConfig::mode() const {
+  return mode_;
+}
+
+void LiveCaptureConfig::set_mode(std::string_view value_arg) {
+  mode_ = value_arg;
+}
+
+
+bool LiveCaptureConfig::system_audio() const {
+  return system_audio_;
+}
+
+void LiveCaptureConfig::set_system_audio(bool value_arg) {
+  system_audio_ = value_arg;
+}
+
+
+bool LiveCaptureConfig::microphone() const {
+  return microphone_;
+}
+
+void LiveCaptureConfig::set_microphone(bool value_arg) {
+  microphone_ = value_arg;
+}
+
+
+int64_t LiveCaptureConfig::fps() const {
+  return fps_;
+}
+
+void LiveCaptureConfig::set_fps(int64_t value_arg) {
+  fps_ = value_arg;
+}
+
+
+EncodableList LiveCaptureConfig::ToEncodableList() const {
+  EncodableList list;
+  list.reserve(7);
+  list.push_back(EncodableValue(session_id_));
+  list.push_back(EncodableValue(display_id_));
+  list.push_back(EncodableValue(rect_));
+  list.push_back(EncodableValue(mode_));
+  list.push_back(EncodableValue(system_audio_));
+  list.push_back(EncodableValue(microphone_));
+  list.push_back(EncodableValue(fps_));
+  return list;
+}
+
+LiveCaptureConfig LiveCaptureConfig::FromEncodableList(const EncodableList& list) {
+  LiveCaptureConfig decoded(
+    std::get<std::string>(list[0]),
+    std::get<std::string>(list[1]),
+    std::get<EncodableList>(list[2]),
+    std::get<std::string>(list[3]),
+    std::get<bool>(list[4]),
+    std::get<bool>(list[5]),
+    std::get<int64_t>(list[6]));
+  return decoded;
+}
+
+bool LiveCaptureConfig::operator==(const LiveCaptureConfig& other) const {
+  return PigeonInternalDeepEquals(session_id_, other.session_id_) && PigeonInternalDeepEquals(display_id_, other.display_id_) && PigeonInternalDeepEquals(rect_, other.rect_) && PigeonInternalDeepEquals(mode_, other.mode_) && PigeonInternalDeepEquals(system_audio_, other.system_audio_) && PigeonInternalDeepEquals(microphone_, other.microphone_) && PigeonInternalDeepEquals(fps_, other.fps_);
+}
+
+bool LiveCaptureConfig::operator!=(const LiveCaptureConfig& other) const {
+  return !(*this == other);
+}
+
+size_t LiveCaptureConfig::Hash() const {
+  size_t result = 1;
+  result = result * 31 + PigeonInternalDeepHash(session_id_);
+  result = result * 31 + PigeonInternalDeepHash(display_id_);
+  result = result * 31 + PigeonInternalDeepHash(rect_);
+  result = result * 31 + PigeonInternalDeepHash(mode_);
+  result = result * 31 + PigeonInternalDeepHash(system_audio_);
+  result = result * 31 + PigeonInternalDeepHash(microphone_);
+  result = result * 31 + PigeonInternalDeepHash(fps_);
+  return result;
+}
+
+size_t PigeonInternalDeepHash(const LiveCaptureConfig& v) {
   return v.Hash();
 }
 
@@ -925,6 +1118,9 @@ EncodableValue PigeonInternalCodecSerializer::ReadValueOfType(
       }
     case 135: {
         return CustomEncodableValue(ExportRequest::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
+      }
+    case 136: {
+        return CustomEncodableValue(LiveCaptureConfig::FromEncodableList(std::get<EncodableList>(ReadValue(stream))));
       }
     default:
       return ::flutter::StandardCodecSerializer::ReadValueOfType(type, stream);
@@ -968,6 +1164,11 @@ void PigeonInternalCodecSerializer::WriteValue(
     if (custom_value->type() == typeid(ExportRequest)) {
       stream->WriteByte(135);
       WriteValue(EncodableValue(std::any_cast<ExportRequest>(*custom_value).ToEncodableList()), stream);
+      return;
+    }
+    if (custom_value->type() == typeid(LiveCaptureConfig)) {
+      stream->WriteByte(136);
+      WriteValue(EncodableValue(std::any_cast<LiveCaptureConfig>(*custom_value).ToEncodableList()), stream);
       return;
     }
   }
@@ -1227,6 +1428,46 @@ void CaptureHostApi::SetUp(
     }
   }
   {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.renderRedactedPreview" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_session_id_arg = args.at(0);
+          if (encodable_session_id_arg.IsNull()) {
+            reply(WrapError("session_id_arg unexpectedly null."));
+            return;
+          }
+          const auto& session_id_arg = std::get<std::string>(encodable_session_id_arg);
+          const auto& encodable_display_id_arg = args.at(1);
+          if (encodable_display_id_arg.IsNull()) {
+            reply(WrapError("display_id_arg unexpectedly null."));
+            return;
+          }
+          const auto& display_id_arg = std::get<std::string>(encodable_display_id_arg);
+          const auto& encodable_redactions_arg = args.at(2);
+          if (encodable_redactions_arg.IsNull()) {
+            reply(WrapError("redactions_arg unexpectedly null."));
+            return;
+          }
+          const auto& redactions_arg = std::get<EncodableList>(encodable_redactions_arg);
+          ErrorOr<int64_t> output = api->RenderRedactedPreview(session_id_arg, display_id_arg, redactions_arg);
+          if (output.has_error()) {
+            reply(WrapError(output.error()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue(std::move(output).TakeValue()));
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
     BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.exportAnnotatedImage" + prepended_suffix, &GetCodec());
     if (api != nullptr) {
       channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
@@ -1308,6 +1549,252 @@ void CaptureHostApi::SetUp(
           }
           const auto& device_pixel_ratio_arg = std::get<double>(encodable_device_pixel_ratio_arg);
           std::optional<FlutterError> output = api->CreatePinWindow(image_path_arg, device_pixel_ratio_arg);
+          if (output.has_value()) {
+            reply(WrapError(output.value()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue());
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.startLiveCapture" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_config_arg = args.at(0);
+          if (encodable_config_arg.IsNull()) {
+            reply(WrapError("config_arg unexpectedly null."));
+            return;
+          }
+          const auto& config_arg = std::any_cast<const LiveCaptureConfig&>(std::get<CustomEncodableValue>(encodable_config_arg));
+          api->StartLiveCapture(config_arg, [reply](std::optional<FlutterError>&& output) {
+            if (output.has_value()) {
+              reply(WrapError(output.value()));
+              return;
+            }
+            EncodableList wrapped;
+            wrapped.push_back(EncodableValue());
+            reply(EncodableValue(std::move(wrapped)));
+          });
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.finishLiveCapture" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_cancel_arg = args.at(0);
+          if (encodable_cancel_arg.IsNull()) {
+            reply(WrapError("cancel_arg unexpectedly null."));
+            return;
+          }
+          const auto& cancel_arg = std::get<bool>(encodable_cancel_arg);
+          api->FinishLiveCapture(cancel_arg, [reply](ErrorOr<std::optional<std::string>>&& output) {
+            if (output.has_error()) {
+              reply(WrapError(output.error()));
+              return;
+            }
+            EncodableList wrapped;
+            auto output_optional = std::move(output).TakeValue();
+            if (output_optional) {
+              wrapped.push_back(EncodableValue(std::move(output_optional).value()));
+            } else {
+              wrapped.push_back(EncodableValue());
+            }
+            reply(EncodableValue(std::move(wrapped)));
+          });
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.getPreferences" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          ErrorOr<std::string> output = api->GetPreferences();
+          if (output.has_error()) {
+            reply(WrapError(output.error()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue(std::move(output).TakeValue()));
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.updatePreferences" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_json_arg = args.at(0);
+          if (encodable_json_arg.IsNull()) {
+            reply(WrapError("json_arg unexpectedly null."));
+            return;
+          }
+          const auto& json_arg = std::get<std::string>(encodable_json_arg);
+          api->UpdatePreferences(json_arg, [reply](ErrorOr<std::string>&& output) {
+            if (output.has_error()) {
+              reply(WrapError(output.error()));
+              return;
+            }
+            EncodableList wrapped;
+            wrapped.push_back(EncodableValue(std::move(output).TakeValue()));
+            reply(EncodableValue(std::move(wrapped)));
+          });
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.pickAutoSaveFolder" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          api->PickAutoSaveFolder([reply](ErrorOr<std::optional<std::string>>&& output) {
+            if (output.has_error()) {
+              reply(WrapError(output.error()));
+              return;
+            }
+            EncodableList wrapped;
+            auto output_optional = std::move(output).TakeValue();
+            if (output_optional) {
+              wrapped.push_back(EncodableValue(std::move(output_optional).value()));
+            } else {
+              wrapped.push_back(EncodableValue());
+            }
+            reply(EncodableValue(std::move(wrapped)));
+          });
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.getAiKey" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          ErrorOr<std::string> output = api->GetAiKey();
+          if (output.has_error()) {
+            reply(WrapError(output.error()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue(std::move(output).TakeValue()));
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.setAiKey" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_key_arg = args.at(0);
+          if (encodable_key_arg.IsNull()) {
+            reply(WrapError("key_arg unexpectedly null."));
+            return;
+          }
+          const auto& key_arg = std::get<std::string>(encodable_key_arg);
+          std::optional<FlutterError> output = api->SetAiKey(key_arg);
+          if (output.has_value()) {
+            reply(WrapError(output.value()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue());
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.editImage" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_image_path_arg = args.at(0);
+          if (encodable_image_path_arg.IsNull()) {
+            reply(WrapError("image_path_arg unexpectedly null."));
+            return;
+          }
+          const auto& image_path_arg = std::get<std::string>(encodable_image_path_arg);
+          api->EditImage(image_path_arg, [reply](ErrorOr<CaptureSession>&& output) {
+            if (output.has_error()) {
+              reply(WrapError(output.error()));
+              return;
+            }
+            EncodableList wrapped;
+            wrapped.push_back(CustomEncodableValue(std::move(output).TakeValue()));
+            reply(EncodableValue(std::move(wrapped)));
+          });
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.revealFile" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_path_arg = args.at(0);
+          if (encodable_path_arg.IsNull()) {
+            reply(WrapError("path_arg unexpectedly null."));
+            return;
+          }
+          const auto& path_arg = std::get<std::string>(encodable_path_arg);
+          std::optional<FlutterError> output = api->RevealFile(path_arg);
           if (output.has_value()) {
             reply(WrapError(output.value()));
             return;
@@ -1411,6 +1898,91 @@ void CaptureFlutterApi::OnCaptureInterrupted(
   BasicMessageChannel<> channel(binary_messenger_, channel_name, &GetCodec());
   EncodableValue encoded_api_arguments = EncodableValue(EncodableList{
     EncodableValue(reason_arg),
+  });
+  channel.Send(encoded_api_arguments, [channel_name, on_success = std::move(on_success), on_error = std::move(on_error)](const uint8_t* reply, size_t reply_size) {
+    std::unique_ptr<EncodableValue> response = GetCodec().DecodeMessage(reply, reply_size);
+    const auto& encodable_return_value = *response;
+    const auto* list_return_value = std::get_if<EncodableList>(&encodable_return_value);
+    if (list_return_value) {
+      if (list_return_value->size() > 1) {
+        on_error(FlutterError(std::get<std::string>(list_return_value->at(0)), std::get<std::string>(list_return_value->at(1)), list_return_value->at(2)));
+      } else {
+        on_success();
+      }
+    } else {
+      on_error(CreateConnectionError(channel_name));
+    } 
+  });
+}
+
+void CaptureFlutterApi::OnLiveCaptureProgress(
+  const std::string& mode_arg,
+  int64_t height_arg,
+  double seconds_arg,
+  const std::string& message_arg,
+  std::function<void(void)>&& on_success,
+  std::function<void(const FlutterError&)>&& on_error) {
+  const std::string channel_name = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureProgress" + message_channel_suffix_;
+  BasicMessageChannel<> channel(binary_messenger_, channel_name, &GetCodec());
+  EncodableValue encoded_api_arguments = EncodableValue(EncodableList{
+    EncodableValue(mode_arg),
+    EncodableValue(height_arg),
+    EncodableValue(seconds_arg),
+    EncodableValue(message_arg),
+  });
+  channel.Send(encoded_api_arguments, [channel_name, on_success = std::move(on_success), on_error = std::move(on_error)](const uint8_t* reply, size_t reply_size) {
+    std::unique_ptr<EncodableValue> response = GetCodec().DecodeMessage(reply, reply_size);
+    const auto& encodable_return_value = *response;
+    const auto* list_return_value = std::get_if<EncodableList>(&encodable_return_value);
+    if (list_return_value) {
+      if (list_return_value->size() > 1) {
+        on_error(FlutterError(std::get<std::string>(list_return_value->at(0)), std::get<std::string>(list_return_value->at(1)), list_return_value->at(2)));
+      } else {
+        on_success();
+      }
+    } else {
+      on_error(CreateConnectionError(channel_name));
+    } 
+  });
+}
+
+void CaptureFlutterApi::OnLiveCaptureCompleted(
+  const std::string& path_arg,
+  const std::string& mode_arg,
+  std::function<void(void)>&& on_success,
+  std::function<void(const FlutterError&)>&& on_error) {
+  const std::string channel_name = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureCompleted" + message_channel_suffix_;
+  BasicMessageChannel<> channel(binary_messenger_, channel_name, &GetCodec());
+  EncodableValue encoded_api_arguments = EncodableValue(EncodableList{
+    EncodableValue(path_arg),
+    EncodableValue(mode_arg),
+  });
+  channel.Send(encoded_api_arguments, [channel_name, on_success = std::move(on_success), on_error = std::move(on_error)](const uint8_t* reply, size_t reply_size) {
+    std::unique_ptr<EncodableValue> response = GetCodec().DecodeMessage(reply, reply_size);
+    const auto& encodable_return_value = *response;
+    const auto* list_return_value = std::get_if<EncodableList>(&encodable_return_value);
+    if (list_return_value) {
+      if (list_return_value->size() > 1) {
+        on_error(FlutterError(std::get<std::string>(list_return_value->at(0)), std::get<std::string>(list_return_value->at(1)), list_return_value->at(2)));
+      } else {
+        on_success();
+      }
+    } else {
+      on_error(CreateConnectionError(channel_name));
+    } 
+  });
+}
+
+void CaptureFlutterApi::OnPinAction(
+  const std::string& path_arg,
+  const std::string& action_arg,
+  std::function<void(void)>&& on_success,
+  std::function<void(const FlutterError&)>&& on_error) {
+  const std::string channel_name = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onPinAction" + message_channel_suffix_;
+  BasicMessageChannel<> channel(binary_messenger_, channel_name, &GetCodec());
+  EncodableValue encoded_api_arguments = EncodableValue(EncodableList{
+    EncodableValue(path_arg),
+    EncodableValue(action_arg),
   });
   channel.Send(encoded_api_arguments, [channel_name, on_success = std::move(on_success), on_error = std::move(on_error)](const uint8_t* reply, size_t reply_size) {
     std::unique_ptr<EncodableValue> response = GetCodec().DecodeMessage(reply, reply_size);

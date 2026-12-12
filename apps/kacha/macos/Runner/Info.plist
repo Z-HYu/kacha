@@ -30,6 +30,8 @@
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Kacha 仅在你截图时读取屏幕，用于框选、标注和离线文字识别。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>仅在你开启麦克风录制时采集声音。</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>

@@ -189,6 +189,8 @@ struct CaptureCapabilities: Hashable {
   var ocr: Bool
   var pin: Bool
   var captureShortcut: String? = nil
+  var liveCapture: Bool? = nil
+  var settings: Bool? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -197,12 +199,16 @@ struct CaptureCapabilities: Hashable {
     let ocr = pigeonVar_list[1] as! Bool
     let pin = pigeonVar_list[2] as! Bool
     let captureShortcut: String? = nilOrValue(pigeonVar_list[3])
+    let liveCapture: Bool? = nilOrValue(pigeonVar_list[4])
+    let settings: Bool? = nilOrValue(pigeonVar_list[5])
 
     return CaptureCapabilities(
       screenshot: screenshot,
       ocr: ocr,
       pin: pin,
-      captureShortcut: captureShortcut
+      captureShortcut: captureShortcut,
+      liveCapture: liveCapture,
+      settings: settings
     )
   }
   func toList() -> [Any?] {
@@ -211,13 +217,15 @@ struct CaptureCapabilities: Hashable {
       ocr,
       pin,
       captureShortcut,
+      liveCapture,
+      settings,
     ]
   }
   static func == (lhs: CaptureCapabilities, rhs: CaptureCapabilities) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return deepEqualsCaptureApi(lhs.screenshot, rhs.screenshot) && deepEqualsCaptureApi(lhs.ocr, rhs.ocr) && deepEqualsCaptureApi(lhs.pin, rhs.pin) && deepEqualsCaptureApi(lhs.captureShortcut, rhs.captureShortcut)
+    return deepEqualsCaptureApi(lhs.screenshot, rhs.screenshot) && deepEqualsCaptureApi(lhs.ocr, rhs.ocr) && deepEqualsCaptureApi(lhs.pin, rhs.pin) && deepEqualsCaptureApi(lhs.captureShortcut, rhs.captureShortcut) && deepEqualsCaptureApi(lhs.liveCapture, rhs.liveCapture) && deepEqualsCaptureApi(lhs.settings, rhs.settings)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -226,6 +234,8 @@ struct CaptureCapabilities: Hashable {
     deepHashCaptureApi(value: ocr, hasher: &hasher)
     deepHashCaptureApi(value: pin, hasher: &hasher)
     deepHashCaptureApi(value: captureShortcut, hasher: &hasher)
+    deepHashCaptureApi(value: liveCapture, hasher: &hasher)
+    deepHashCaptureApi(value: settings, hasher: &hasher)
   }
 }
 
@@ -435,6 +445,7 @@ struct ExportRequest: Hashable {
   var cropRectLogical: [Double]
   var devicePixelRatio: Double
   var annotationOverlayPng: FlutterStandardTypedData? = nil
+  var redactions: [CaptureRegion]? = nil
   var saveToFile: Bool
   var copyToClipboard: Bool
 
@@ -446,8 +457,9 @@ struct ExportRequest: Hashable {
     let cropRectLogical = pigeonVar_list[2] as! [Double]
     let devicePixelRatio = pigeonVar_list[3] as! Double
     let annotationOverlayPng: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[4])
-    let saveToFile = pigeonVar_list[5] as! Bool
-    let copyToClipboard = pigeonVar_list[6] as! Bool
+    let redactions: [CaptureRegion]? = nilOrValue(pigeonVar_list[5])
+    let saveToFile = pigeonVar_list[6] as! Bool
+    let copyToClipboard = pigeonVar_list[7] as! Bool
 
     return ExportRequest(
       sessionId: sessionId,
@@ -455,6 +467,7 @@ struct ExportRequest: Hashable {
       cropRectLogical: cropRectLogical,
       devicePixelRatio: devicePixelRatio,
       annotationOverlayPng: annotationOverlayPng,
+      redactions: redactions,
       saveToFile: saveToFile,
       copyToClipboard: copyToClipboard
     )
@@ -466,6 +479,7 @@ struct ExportRequest: Hashable {
       cropRectLogical,
       devicePixelRatio,
       annotationOverlayPng,
+      redactions,
       saveToFile,
       copyToClipboard,
     ]
@@ -474,7 +488,7 @@ struct ExportRequest: Hashable {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return deepEqualsCaptureApi(lhs.sessionId, rhs.sessionId) && deepEqualsCaptureApi(lhs.displayId, rhs.displayId) && deepEqualsCaptureApi(lhs.cropRectLogical, rhs.cropRectLogical) && deepEqualsCaptureApi(lhs.devicePixelRatio, rhs.devicePixelRatio) && deepEqualsCaptureApi(lhs.annotationOverlayPng, rhs.annotationOverlayPng) && deepEqualsCaptureApi(lhs.saveToFile, rhs.saveToFile) && deepEqualsCaptureApi(lhs.copyToClipboard, rhs.copyToClipboard)
+    return deepEqualsCaptureApi(lhs.sessionId, rhs.sessionId) && deepEqualsCaptureApi(lhs.displayId, rhs.displayId) && deepEqualsCaptureApi(lhs.cropRectLogical, rhs.cropRectLogical) && deepEqualsCaptureApi(lhs.devicePixelRatio, rhs.devicePixelRatio) && deepEqualsCaptureApi(lhs.annotationOverlayPng, rhs.annotationOverlayPng) && deepEqualsCaptureApi(lhs.redactions, rhs.redactions) && deepEqualsCaptureApi(lhs.saveToFile, rhs.saveToFile) && deepEqualsCaptureApi(lhs.copyToClipboard, rhs.copyToClipboard)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -484,8 +498,70 @@ struct ExportRequest: Hashable {
     deepHashCaptureApi(value: cropRectLogical, hasher: &hasher)
     deepHashCaptureApi(value: devicePixelRatio, hasher: &hasher)
     deepHashCaptureApi(value: annotationOverlayPng, hasher: &hasher)
+    deepHashCaptureApi(value: redactions, hasher: &hasher)
     deepHashCaptureApi(value: saveToFile, hasher: &hasher)
     deepHashCaptureApi(value: copyToClipboard, hasher: &hasher)
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct LiveCaptureConfig: Hashable {
+  var sessionId: String
+  var displayId: String
+  var rect: [Double]
+  var mode: String
+  var systemAudio: Bool
+  var microphone: Bool
+  var fps: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> LiveCaptureConfig? {
+    let sessionId = pigeonVar_list[0] as! String
+    let displayId = pigeonVar_list[1] as! String
+    let rect = pigeonVar_list[2] as! [Double]
+    let mode = pigeonVar_list[3] as! String
+    let systemAudio = pigeonVar_list[4] as! Bool
+    let microphone = pigeonVar_list[5] as! Bool
+    let fps = pigeonVar_list[6] as! Int64
+
+    return LiveCaptureConfig(
+      sessionId: sessionId,
+      displayId: displayId,
+      rect: rect,
+      mode: mode,
+      systemAudio: systemAudio,
+      microphone: microphone,
+      fps: fps
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      sessionId,
+      displayId,
+      rect,
+      mode,
+      systemAudio,
+      microphone,
+      fps,
+    ]
+  }
+  static func == (lhs: LiveCaptureConfig, rhs: LiveCaptureConfig) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return deepEqualsCaptureApi(lhs.sessionId, rhs.sessionId) && deepEqualsCaptureApi(lhs.displayId, rhs.displayId) && deepEqualsCaptureApi(lhs.rect, rhs.rect) && deepEqualsCaptureApi(lhs.mode, rhs.mode) && deepEqualsCaptureApi(lhs.systemAudio, rhs.systemAudio) && deepEqualsCaptureApi(lhs.microphone, rhs.microphone) && deepEqualsCaptureApi(lhs.fps, rhs.fps)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("LiveCaptureConfig")
+    deepHashCaptureApi(value: sessionId, hasher: &hasher)
+    deepHashCaptureApi(value: displayId, hasher: &hasher)
+    deepHashCaptureApi(value: rect, hasher: &hasher)
+    deepHashCaptureApi(value: mode, hasher: &hasher)
+    deepHashCaptureApi(value: systemAudio, hasher: &hasher)
+    deepHashCaptureApi(value: microphone, hasher: &hasher)
+    deepHashCaptureApi(value: fps, hasher: &hasher)
   }
 }
 
@@ -510,6 +586,8 @@ private class CaptureApiPigeonCodecReader: FlutterStandardReader {
       return PixelPatch.fromList(self.readValue() as! [Any?])
     case 135:
       return ExportRequest.fromList(self.readValue() as! [Any?])
+    case 136:
+      return LiveCaptureConfig.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -538,6 +616,9 @@ private class CaptureApiPigeonCodecWriter: FlutterStandardWriter {
       super.writeValue(value.toList())
     } else if let value = value as? ExportRequest {
       super.writeByte(135)
+      super.writeValue(value.toList())
+    } else if let value = value as? LiveCaptureConfig {
+      super.writeByte(136)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -570,9 +651,19 @@ protocol CaptureHostApi {
   func setSelectionLocked(locked: Bool) throws
   func detectCaptureRegions(sessionId: String, displayId: String, completion: @escaping (Result<[CaptureRegion], Error>) -> Void)
   func samplePixelPatch(sessionId: String, displayId: String, logicalX: Double, logicalY: Double, radius: Int64) throws -> PixelPatch
+  func renderRedactedPreview(sessionId: String, displayId: String, redactions: [CaptureRegion]) throws -> Int64
   func exportAnnotatedImage(request: ExportRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func recognizeTextFromFile(imagePath: String, completion: @escaping (Result<String, Error>) -> Void)
   func createPinWindow(imagePath: String, devicePixelRatio: Double) throws
+  func startLiveCapture(config: LiveCaptureConfig, completion: @escaping (Result<Void, Error>) -> Void)
+  func finishLiveCapture(cancel: Bool, completion: @escaping (Result<String?, Error>) -> Void)
+  func getPreferences() throws -> String
+  func updatePreferences(json: String, completion: @escaping (Result<String, Error>) -> Void)
+  func pickAutoSaveFolder(completion: @escaping (Result<String?, Error>) -> Void)
+  func getAiKey() throws -> String
+  func setAiKey(key: String) throws
+  func editImage(imagePath: String, completion: @escaping (Result<CaptureSession, Error>) -> Void)
+  func revealFile(path: String) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -704,6 +795,23 @@ class CaptureHostApiSetup {
     } else {
       samplePixelPatchChannel.setMessageHandler(nil)
     }
+    let renderRedactedPreviewChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.renderRedactedPreview\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      renderRedactedPreviewChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let sessionIdArg = args[0] as! String
+        let displayIdArg = args[1] as! String
+        let redactionsArg = args[2] as! [CaptureRegion]
+        do {
+          let result = try api.renderRedactedPreview(sessionId: sessionIdArg, displayId: displayIdArg, redactions: redactionsArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      renderRedactedPreviewChannel.setMessageHandler(nil)
+    }
     let exportAnnotatedImageChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.exportAnnotatedImage\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       exportAnnotatedImageChannel.setMessageHandler { message, reply in
@@ -754,6 +862,145 @@ class CaptureHostApiSetup {
     } else {
       createPinWindowChannel.setMessageHandler(nil)
     }
+    let startLiveCaptureChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.startLiveCapture\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      startLiveCaptureChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let configArg = args[0] as! LiveCaptureConfig
+        api.startLiveCapture(config: configArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      startLiveCaptureChannel.setMessageHandler(nil)
+    }
+    let finishLiveCaptureChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.finishLiveCapture\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      finishLiveCaptureChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let cancelArg = args[0] as! Bool
+        api.finishLiveCapture(cancel: cancelArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      finishLiveCaptureChannel.setMessageHandler(nil)
+    }
+    let getPreferencesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.getPreferences\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getPreferencesChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getPreferences()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getPreferencesChannel.setMessageHandler(nil)
+    }
+    let updatePreferencesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.updatePreferences\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      updatePreferencesChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let jsonArg = args[0] as! String
+        api.updatePreferences(json: jsonArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      updatePreferencesChannel.setMessageHandler(nil)
+    }
+    let pickAutoSaveFolderChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.pickAutoSaveFolder\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      pickAutoSaveFolderChannel.setMessageHandler { _, reply in
+        api.pickAutoSaveFolder { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      pickAutoSaveFolderChannel.setMessageHandler(nil)
+    }
+    let getAiKeyChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.getAiKey\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getAiKeyChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getAiKey()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getAiKeyChannel.setMessageHandler(nil)
+    }
+    let setAiKeyChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.setAiKey\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setAiKeyChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let keyArg = args[0] as! String
+        do {
+          try api.setAiKey(key: keyArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setAiKeyChannel.setMessageHandler(nil)
+    }
+    let editImageChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.editImage\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      editImageChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let imagePathArg = args[0] as! String
+        api.editImage(imagePath: imagePathArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      editImageChannel.setMessageHandler(nil)
+    }
+    let revealFileChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.revealFile\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      revealFileChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        do {
+          try api.revealFile(path: pathArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      revealFileChannel.setMessageHandler(nil)
+    }
   }
 }
 /// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
@@ -761,6 +1008,9 @@ protocol CaptureFlutterApiProtocol {
   func onGlobalHotkeyTriggered(completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onActiveDisplayChanged(displayId displayIdArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onCaptureInterrupted(reason reasonArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onLiveCaptureProgress(mode modeArg: String, height heightArg: Int64, seconds secondsArg: Double, message messageArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onLiveCaptureCompleted(path pathArg: String, mode modeArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onPinAction(path pathArg: String, action actionArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class CaptureFlutterApi: CaptureFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -812,6 +1062,60 @@ class CaptureFlutterApi: CaptureFlutterApiProtocol {
     let channelName: String = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onCaptureInterrupted\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([reasonArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onLiveCaptureProgress(mode modeArg: String, height heightArg: Int64, seconds secondsArg: Double, message messageArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureProgress\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([modeArg, heightArg, secondsArg, messageArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onLiveCaptureCompleted(path pathArg: String, mode modeArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureCompleted\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([pathArg, modeArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onPinAction(path pathArg: String, action actionArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onPinAction\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([pathArg, actionArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

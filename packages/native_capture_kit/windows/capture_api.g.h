@@ -77,7 +77,9 @@ class CaptureCapabilities {
     bool screenshot,
     bool ocr,
     bool pin,
-    const std::string* capture_shortcut);
+    const std::string* capture_shortcut,
+    const bool* live_capture,
+    const bool* settings);
 
   bool screenshot() const;
   void set_screenshot(bool value_arg);
@@ -91,6 +93,14 @@ class CaptureCapabilities {
   const std::string* capture_shortcut() const;
   void set_capture_shortcut(const std::string_view* value_arg);
   void set_capture_shortcut(std::string_view value_arg);
+
+  const bool* live_capture() const;
+  void set_live_capture(const bool* value_arg);
+  void set_live_capture(bool value_arg);
+
+  const bool* settings() const;
+  void set_settings(const bool* value_arg);
+  void set_settings(bool value_arg);
 
   bool operator==(const CaptureCapabilities& other) const;
   bool operator!=(const CaptureCapabilities& other) const;
@@ -106,6 +116,8 @@ class CaptureCapabilities {
   bool ocr_;
   bool pin_;
   std::optional<std::string> capture_shortcut_;
+  std::optional<bool> live_capture_;
+  std::optional<bool> settings_;
 };
 
 
@@ -310,6 +322,7 @@ class ExportRequest {
     const ::flutter::EncodableList& crop_rect_logical,
     double device_pixel_ratio,
     const std::vector<uint8_t>* annotation_overlay_png,
+    const ::flutter::EncodableList* redactions,
     bool save_to_file,
     bool copy_to_clipboard);
 
@@ -328,6 +341,10 @@ class ExportRequest {
   const std::vector<uint8_t>* annotation_overlay_png() const;
   void set_annotation_overlay_png(const std::vector<uint8_t>* value_arg);
   void set_annotation_overlay_png(const std::vector<uint8_t>& value_arg);
+
+  const ::flutter::EncodableList* redactions() const;
+  void set_redactions(const ::flutter::EncodableList* value_arg);
+  void set_redactions(const ::flutter::EncodableList& value_arg);
 
   bool save_to_file() const;
   void set_save_to_file(bool value_arg);
@@ -350,8 +367,63 @@ class ExportRequest {
   ::flutter::EncodableList crop_rect_logical_;
   double device_pixel_ratio_;
   std::optional<std::vector<uint8_t>> annotation_overlay_png_;
+  std::optional<::flutter::EncodableList> redactions_;
   bool save_to_file_;
   bool copy_to_clipboard_;
+};
+
+
+// Generated class from Pigeon that represents data sent in messages.
+class LiveCaptureConfig {
+ public:
+  // Constructs an object setting all fields.
+  explicit LiveCaptureConfig(
+    const std::string& session_id,
+    const std::string& display_id,
+    const ::flutter::EncodableList& rect,
+    const std::string& mode,
+    bool system_audio,
+    bool microphone,
+    int64_t fps);
+
+  const std::string& session_id() const;
+  void set_session_id(std::string_view value_arg);
+
+  const std::string& display_id() const;
+  void set_display_id(std::string_view value_arg);
+
+  const ::flutter::EncodableList& rect() const;
+  void set_rect(const ::flutter::EncodableList& value_arg);
+
+  const std::string& mode() const;
+  void set_mode(std::string_view value_arg);
+
+  bool system_audio() const;
+  void set_system_audio(bool value_arg);
+
+  bool microphone() const;
+  void set_microphone(bool value_arg);
+
+  int64_t fps() const;
+  void set_fps(int64_t value_arg);
+
+  bool operator==(const LiveCaptureConfig& other) const;
+  bool operator!=(const LiveCaptureConfig& other) const;
+  /// Returns a hash code value for the object. This method is supported for the benefit of hash tables.
+  size_t Hash() const;
+ private:
+  static LiveCaptureConfig FromEncodableList(const ::flutter::EncodableList& list);
+  ::flutter::EncodableList ToEncodableList() const;
+  friend class CaptureHostApi;
+  friend class CaptureFlutterApi;
+  friend class PigeonInternalCodecSerializer;
+  std::string session_id_;
+  std::string display_id_;
+  ::flutter::EncodableList rect_;
+  std::string mode_;
+  bool system_audio_;
+  bool microphone_;
+  int64_t fps_;
 };
 
 
@@ -396,6 +468,10 @@ class CaptureHostApi {
     double logical_x,
     double logical_y,
     int64_t radius) = 0;
+  virtual ErrorOr<int64_t> RenderRedactedPreview(
+    const std::string& session_id,
+    const std::string& display_id,
+    const ::flutter::EncodableList& redactions) = 0;
   virtual void ExportAnnotatedImage(
     const ExportRequest& request,
     std::function<void(ErrorOr<std::optional<std::string>> reply)> result) = 0;
@@ -405,6 +481,23 @@ class CaptureHostApi {
   virtual std::optional<FlutterError> CreatePinWindow(
     const std::string& image_path,
     double device_pixel_ratio) = 0;
+  virtual void StartLiveCapture(
+    const LiveCaptureConfig& config,
+    std::function<void(std::optional<FlutterError> reply)> result) = 0;
+  virtual void FinishLiveCapture(
+    bool cancel,
+    std::function<void(ErrorOr<std::optional<std::string>> reply)> result) = 0;
+  virtual ErrorOr<std::string> GetPreferences() = 0;
+  virtual void UpdatePreferences(
+    const std::string& json,
+    std::function<void(ErrorOr<std::string> reply)> result) = 0;
+  virtual void PickAutoSaveFolder(std::function<void(ErrorOr<std::optional<std::string>> reply)> result) = 0;
+  virtual ErrorOr<std::string> GetAiKey() = 0;
+  virtual std::optional<FlutterError> SetAiKey(const std::string& key) = 0;
+  virtual void EditImage(
+    const std::string& image_path,
+    std::function<void(ErrorOr<CaptureSession> reply)> result) = 0;
+  virtual std::optional<FlutterError> RevealFile(const std::string& path) = 0;
 
   // The codec used by CaptureHostApi.
   static const ::flutter::StandardMessageCodec& GetCodec();
@@ -438,6 +531,23 @@ class CaptureFlutterApi {
     std::function<void(const FlutterError&)>&& on_error);
   void OnCaptureInterrupted(
     const std::string& reason,
+    std::function<void(void)>&& on_success,
+    std::function<void(const FlutterError&)>&& on_error);
+  void OnLiveCaptureProgress(
+    const std::string& mode,
+    int64_t height,
+    double seconds,
+    const std::string& message,
+    std::function<void(void)>&& on_success,
+    std::function<void(const FlutterError&)>&& on_error);
+  void OnLiveCaptureCompleted(
+    const std::string& path,
+    const std::string& mode,
+    std::function<void(void)>&& on_success,
+    std::function<void(const FlutterError&)>&& on_error);
+  void OnPinAction(
+    const std::string& path,
+    const std::string& action,
     std::function<void(void)>&& on_success,
     std::function<void(const FlutterError&)>&& on_error);
  private:

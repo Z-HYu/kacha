@@ -7,13 +7,13 @@ import Vision
 import UniformTypeIdentifiers
 import OSLog
 
-private final class SnapshotTexture: NSObject, FlutterTexture {
-  let buffer: CVPixelBuffer
+final class SnapshotTexture: NSObject, FlutterTexture {
+  var buffer: CVPixelBuffer
   init(_ buffer: CVPixelBuffer) { self.buffer = buffer }
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? { .passRetained(buffer) }
 }
 
-private struct FrozenDisplay {
+struct FrozenDisplay {
   let screen: NSScreen
   let texture: SnapshotTexture
   let textureId: Int64
@@ -22,37 +22,43 @@ private struct FrozenDisplay {
 }
 
 public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostApi, NSWindowDelegate {
-  private let registrar: FlutterPluginRegistrar
-  private let events: CaptureFlutterApi
-  private let context = CIContext(options: [.cacheIntermediates: false])
-  private var frames: [String: FrozenDisplay] = [:]
-  private var regionCache: [String: [CaptureRegion]] = [:]
-  private var regionWaiters: [String: [(Result<[CaptureRegion], Error>) -> Void]] = [:]
-  private var regionRequests: [String: CaptureRegionDetector] = [:]
-  private let regionQueue = DispatchQueue(label: "com.kacha.regions", qos: .userInitiated)
-  private var sessionId: String?
-  private var activeDisplayId = ""
-  private var capturing = false
-  private var requestedScreenPermission = false
-  private var permissionReviewRequired = false
-  private var selectionLocked = false
-  private var restoreMainAfterCapture = false
-  private var captureFromHotkey = false
-  private var previousApplication: NSRunningApplication?
-  private var noticePanel: NSPanel?
-  private var dismissNotice: DispatchWorkItem?
-  private let hotkeyLogger = Logger(subsystem: "com.kacha.kacha", category: "CaptureHotkey")
-  private var frozenWindows: [NSWindow] = []
-  private var pins: [NSWindow] = []
-  private var mouseTimer: Timer?
-  private var previousFrame: NSRect?
-  private var previousStyle: NSWindow.StyleMask?
-  private var statusItem: NSStatusItem?
-  private var shortcutLabel: String?
-  private var hotKey: EventHotKeyRef?
-  private var hotKeyHandler: EventHandlerRef?
-  private var screenObserver: NSObjectProtocol?
-  private var window: NSWindow? { registrar.view?.window }
+  let registrar: FlutterPluginRegistrar
+  let events: CaptureFlutterApi
+  let context = CIContext(options: [.cacheIntermediates: false])
+  var liveCapture: LiveCapture?
+  var liveWindows: [NSWindow] = []
+  var liveLabel: NSTextField?
+  var finishingLive = false
+  var liveTimer: Timer?
+  var privacyTextures: [String: (SnapshotTexture, Int64)] = [:]
+  var frames: [String: FrozenDisplay] = [:]
+  var regionCache: [String: [CaptureRegion]] = [:]
+  var regionWaiters: [String: [(Result<[CaptureRegion], Error>) -> Void]] = [:]
+  var regionRequests: [String: CaptureRegionDetector] = [:]
+  let regionQueue = DispatchQueue(label: "com.kacha.regions", qos: .userInitiated)
+  var sessionId: String?
+  var activeDisplayId = ""
+  var capturing = false
+  var requestedScreenPermission = false
+  var permissionReviewRequired = false
+  var selectionLocked = false
+  var restoreMainAfterCapture = false
+  var captureFromHotkey = false
+  var previousApplication: NSRunningApplication?
+  var noticePanel: NSPanel?
+  var dismissNotice: DispatchWorkItem?
+  let hotkeyLogger = Logger(subsystem: "com.kacha.kacha", category: "CaptureHotkey")
+  var frozenWindows: [NSWindow] = []
+  var pins: [NSWindow] = []
+  var mouseTimer: Timer?
+  var previousFrame: NSRect?
+  var previousStyle: NSWindow.StyleMask?
+  var statusItem: NSStatusItem?
+  var shortcutLabel: String?
+  var hotKey: EventHotKeyRef?
+  var hotKeyHandler: EventHandlerRef?
+  var screenObserver: NSObjectProtocol?
+  var window: NSWindow? { registrar.view?.window }
 
   init(registrar: FlutterPluginRegistrar) {
     self.registrar = registrar
@@ -62,7 +68,13 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     screenObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in
-      guard let self, self.sessionId != nil else { return }
+      guard let self else { return }
+      if self.liveCapture != nil {
+        self.finishLiveCapture(cancel: true) { _ in }
+        self.events.onCaptureInterrupted(reason: "显示器配置已改变，录制已停止。") { _ in }
+        return
+      }
+      guard self.sessionId != nil else { return }
       self.cleanup()
       self.events.onCaptureInterrupted(reason: "显示器配置已改变，请重新截图。") { _ in }
     }
@@ -82,7 +94,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   }
 
   func capabilities() throws -> CaptureCapabilities {
-    CaptureCapabilities(screenshot: true, ocr: true, pin: true, captureShortcut: shortcutLabel)
+    CaptureCapabilities(screenshot: true, ocr: true, pin: true, captureShortcut: shortcutLabel, liveCapture: true, settings: true)
   }
   func checkScreenCapturePermission() throws -> CapturePermission {
     !permissionReviewRequired && CGPreflightScreenCaptureAccess() ? .granted : .notDetermined
@@ -99,7 +111,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   }
 
   func startCaptureSession(fromHotkey: Bool, completion: @escaping (Result<CaptureSession, Error>) -> Void) {
-    guard !capturing, sessionId == nil else {
+    guard !capturing, sessionId == nil, liveCapture == nil else {
       completion(.failure(failure("busy", "已有截图正在进行。"))); return
     }
     guard !permissionReviewRequired, CGPreflightScreenCaptureAccess() else {
@@ -228,7 +240,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     }
   }
 
-  private func showOverlays() {
+  func showOverlays() {
     guard let window else { return }
     previousFrame = window.frame
     previousStyle = window.styleMask
@@ -261,10 +273,10 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
       self.events.onActiveDisplayChanged(displayId: next) { _ in }
     }
   }
-  private func moveToActiveDisplay() {
+  func moveToActiveDisplay() {
     if let frame = frames[activeDisplayId] { window?.setFrame(frame.screen.frame, display: true) }
   }
-  private func cleanup() {
+  func cleanup() {
     regionRequests.values.forEach { $0.cancel() }
     regionRequests.removeAll(); regionCache.removeAll()
     let callbacks = regionWaiters.values.flatMap { $0 }
@@ -290,10 +302,12 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     restoreMainAfterCapture = false; captureFromHotkey = false; previousApplication = nil
     previousStyle = nil; previousFrame = nil
     for frame in frames.values { registrar.textures.unregisterTexture(frame.textureId) }
+    for (_, id) in privacyTextures.values { registrar.textures.unregisterTexture(id) }
+    privacyTextures.removeAll()
     frames.removeAll(); sessionId = nil; selectionLocked = false
   }
 
-  private func frameFor(_ session: String, _ display: String) throws -> FrozenDisplay {
+  func frameFor(_ session: String, _ display: String) throws -> FrozenDisplay {
     guard session == sessionId, let frame = frames[display] else {
       throw failure("expired-session", "截图会话已结束，请重新截图。")
     }
@@ -346,6 +360,17 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
       }
       let bounds = CGRect(x: 0, y: 0, width: source.width, height: source.height)
       canvas.draw(source, in: bounds)
+      // Apply privacy filters to native pixels before any vector overlays.
+      for region in request.redactions ?? [] {
+        let r = CGRect(x: (region.x - rect[0]) * scale, y: (region.y - rect[1]) * scale,
+          width: region.width * scale, height: region.height * scale).intersection(bounds).integral
+        guard !r.isEmpty, let tile = source.cropping(to: r) else { continue }
+        let ci = CIImage(cgImage: tile)
+        let filtered = ci.clampedToExtent().applyingFilter(region.kind == "blur" ? "CIGaussianBlur" : "CIPixellate",
+          parameters: region.kind == "blur" ? [kCIInputRadiusKey: 16 * scale] : [kCIInputScaleKey: 12 * scale]).cropped(to: ci.extent)
+        guard let output = context.createCGImage(filtered, from: ci.extent) else { throw failure("filter-failed", "隐私滤镜处理失败，已中止导出。") }
+        canvas.draw(output, in: CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height))
+      }
       if let data = request.annotationOverlayPng?.data {
         guard let provider = CGDataProvider(data: data as CFData),
               let overlay = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
@@ -357,6 +382,10 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
       guard let merged = canvas.makeImage(),
             let png = NSBitmapImageRep(cgImage: merged).representation(using: .png, properties: [:]) else {
         throw failure("export-failed", "PNG 编码失败。")
+      }
+      if let saved = try KachaPreferences.autoSave(png, extension: "png") {
+        if request.copyToClipboard { copy(png) }
+        completion(.success(saved.path)); return
       }
       if request.saveToFile {
         let panel = NSSavePanel()
@@ -386,7 +415,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
       }
     } catch { completion(.failure(error)) }
   }
-  private func copy(_ png: Data) {
+  func copy(_ png: Data) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setData(png, forType: .png)
   }
@@ -416,7 +445,8 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     panel.hidesOnDeactivate = false
     panel.isMovableByWindowBackground = true
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+    let view = PinImageView(frame: NSRect(origin: .zero, size: size))
+    view.imagePath = imagePath; view.plugin = self
     view.image = image; view.imageScaling = .scaleProportionallyUpOrDown
     panel.contentView = view; panel.delegate = self
     pins.append(panel); panel.orderFrontRegardless()
@@ -424,10 +454,10 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   public func windowWillClose(_ notification: Notification) {
     if let window = notification.object as? NSWindow { pins.removeAll { $0 === window } }
   }
-  private func failure(_ code: String, _ message: String) -> PigeonError {
+  func failure(_ code: String, _ message: String) -> PigeonError {
     PigeonError(code: code, message: message, details: nil)
   }
-  private func installMenuAndHotkey() {
+  func installMenuAndHotkey() {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "Kacha 咔嚓")
     let menu = NSMenu()
@@ -476,9 +506,12 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
       hotkeyLogger.notice("Shortcut \(label, privacy: .public) unavailable: \(status)")
     }
     if shortcutLabel == nil { capture.title = "截取屏幕（快捷键被占用）" }
+    if let chosen = UserDefaults.standard.string(forKey: "captureShortcut") {
+      try? configureShortcut(chosen)
+    }
   }
   @objc private func triggerCapture() {
-    guard !capturing, sessionId == nil else { return }
+    guard !capturing, sessionId == nil, liveCapture == nil else { return }
     hotkeyLogger.notice("Capture shortcut received")
     if permissionReviewRequired || !CGPreflightScreenCaptureAccess() {
       showCaptureNotice("尚未授权屏幕录制，请从菜单栏打开 Kacha 完成授权。")
@@ -492,7 +525,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   }
 
   // Passive feedback: no activation, key window, dashboard, or permission prompt.
-  private func showCaptureNotice(_ message: String) {
+  func showCaptureNotice(_ message: String) {
     dismissNotice?.cancel()
     noticePanel?.close()
     guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
@@ -526,5 +559,5 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     dismissNotice = dismissal
     DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: dismissal)
   }
-  @objc private func showMain() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+  @objc func showMain() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
 }

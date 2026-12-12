@@ -44,7 +44,163 @@ class _CaptureEditorState extends State<CaptureEditor> {
   AnnotationTool tool = AnnotationTool.rectangle;
   List<Offset> draft = [];
   Color color = const Color(0xFFFF665C);
-  bool exporting = false, sampling = false;
+  bool exporting = false, sampling = false, editingText = false;
+  Rect? transformStart;
+  Offset? transformOrigin;
+  int? resizeCorner;
+  int? redactedTexture;
+  int previewRevision = 0;
+  List<CaptureRegion> get redactions => history.items
+      .where(
+        (a) => a.tool == AnnotationTool.mosaic || a.tool == AnnotationTool.blur,
+      )
+      .map((a) {
+        final r = Rect.fromPoints(a.points.first, a.points.last);
+        return CaptureRegion(
+          x: r.left,
+          y: r.top,
+          width: r.width,
+          height: r.height,
+          kind: a.tool == AnnotationTool.blur ? 'blur' : 'mosaic',
+        );
+      })
+      .toList();
+  Future<void> updatePrivacyPreview() async {
+    final revision = ++previewRevision;
+    if (redactions.isEmpty) {
+      if (mounted) setState(() => redactedTexture = null);
+      return;
+    }
+    try {
+      final texture = await widget.api.renderRedactedPreview(
+        widget.session.sessionId,
+        widget.display.displayId,
+        redactions,
+      );
+      if (mounted && revision == previewRevision)
+        setState(() => redactedTexture = texture);
+    } catch (_) {
+      if (mounted) setState(() => error = '隐私滤镜预览失败，请撤销后重试。');
+    }
+  }
+
+  Future<void> tap(Offset point) async {
+    if (selection == null) {
+      confirmCandidate(point);
+      return;
+    }
+    if (tool != AnnotationTool.text || exporting || !selection!.contains(point))
+      return;
+    editingText = true;
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('添加文字'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 500,
+          maxLines: 4,
+          decoration: const InputDecoration(hintText: '输入标注文字'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('添加'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    editingText = false;
+    if (!mounted) return;
+    if (value != null && value.trim().isNotEmpty) {
+      history.add(
+        Annotation(
+          tool: AnnotationTool.text,
+          points: [point],
+          text: value,
+          color: color,
+        ),
+      );
+    }
+    focus.requestFocus();
+  }
+
+  Future<void> startLive(String mode) async {
+    if (selection == null || exporting) return;
+    var audio = false, mic = false, fps = 30;
+    if (mode == 'mp4' || mode == 'mov') {
+      editingText = true;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: Text('${mode.toUpperCase()} 录制选项'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  title: const Text('录制系统声音'),
+                  value: audio,
+                  onChanged: (v) => update(() => audio = v),
+                ),
+                SwitchListTile(
+                  title: const Text('录制麦克风'),
+                  value: mic,
+                  onChanged: (v) => update(() => mic = v),
+                ),
+                SwitchListTile(
+                  title: const Text('60 帧/秒'),
+                  value: fps == 60,
+                  onChanged: (v) => update(() => fps = v ? 60 : 30),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('开始录制'),
+              ),
+            ],
+          ),
+        ),
+      );
+      editingText = false;
+      if (ok != true || !mounted) return;
+    }
+    setState(() => exporting = true);
+    final r = selection!;
+    try {
+      await widget.api.startLiveCapture(
+        LiveCaptureConfig(
+          sessionId: widget.session.sessionId,
+          displayId: widget.display.displayId,
+          rect: [r.left, r.top, r.width, r.height],
+          mode: mode,
+          systemAudio: audio,
+          microphone: mic,
+          fps: fps,
+        ),
+      );
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          error = e.toString();
+          exporting = false;
+        });
+    }
+  }
+
   String? error;
   PixelPatch? patch;
   DateTime lastSample = DateTime(2000);
@@ -111,7 +267,10 @@ class _CaptureEditorState extends State<CaptureEditor> {
   }
 
   void _refresh() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+      updatePrivacyPreview();
+    }
   }
 
   @override
@@ -141,8 +300,22 @@ class _CaptureEditorState extends State<CaptureEditor> {
         patch = null;
       });
       lock(true);
-    } else if (selection!.contains(p)) {
-      draft = [p];
+    } else {
+      final corners = [
+        selection!.topLeft,
+        selection!.topRight,
+        selection!.bottomLeft,
+        selection!.bottomRight,
+      ];
+      final corner = corners.indexWhere((c) => (c - p).distance <= 10);
+      if (corner >= 0 ||
+          (tool == AnnotationTool.move && selection!.contains(p))) {
+        transformStart = selection;
+        transformOrigin = p;
+        resizeCorner = corner >= 0 ? corner : null;
+      } else if (selection!.contains(p) && tool != AnnotationTool.text) {
+        draft = [p];
+      }
     }
   }
 
@@ -151,7 +324,26 @@ class _CaptureEditorState extends State<CaptureEditor> {
     final p = clamp(e.localPosition);
     setState(() {
       cursor = p;
-      if (origin != null) {
+      if (transformStart != null) {
+        final r = transformStart!;
+        if (resizeCorner == null) {
+          final delta = p - transformOrigin!;
+          selection = r.shift(
+            Offset(
+              delta.dx.clamp(-r.left, bounds.width - r.right),
+              delta.dy.clamp(-r.top, bounds.height - r.bottom),
+            ),
+          );
+        } else {
+          final opposite = [
+            r.bottomRight,
+            r.bottomLeft,
+            r.topRight,
+            r.topLeft,
+          ][resizeCorner!];
+          selection = Rect.fromPoints(opposite, p);
+        }
+      } else if (origin != null) {
         selection = Rect.fromPoints(origin!, p);
       } else if (draft.isNotEmpty) {
         draft.add(p);
@@ -162,7 +354,18 @@ class _CaptureEditorState extends State<CaptureEditor> {
   void end(DragEndDetails e) {
     if (exporting) return;
     setState(() {
-      if (origin != null) {
+      if (transformStart != null) {
+        selection = pixelAlignedCrop(
+          selection!,
+          bounds,
+          widget.display.devicePixelRatio,
+        );
+        if (selection!.width < 2 || selection!.height < 2)
+          selection = transformStart;
+        transformStart = null;
+        transformOrigin = null;
+        resizeCorner = null;
+      } else if (origin != null) {
         selection = pixelAlignedCrop(
           selection ?? Rect.zero,
           bounds,
@@ -227,6 +430,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
           cropRectLogical: [crop.left, crop.top, crop.width, crop.height],
           devicePixelRatio: widget.display.devicePixelRatio,
           annotationOverlayPng: overlay,
+          redactions: redactions,
           saveToFile: action == 'save',
           copyToClipboard: action == 'copy',
         ),
@@ -258,7 +462,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
   }
 
   KeyEventResult key(KeyEvent e) {
-    if (e is! KeyDownEvent || exporting) return KeyEventResult.ignored;
+    if (e is! KeyDownEvent || exporting || editingText)
+      return KeyEventResult.ignored;
     final ctrl =
         HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isControlPressed;
@@ -277,7 +482,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
       if (selection == null) {
         confirmCandidate();
       } else {
-        export(widget.initialAction);
+        ['scroll', 'mp4', 'mov', 'gif'].contains(widget.initialAction)
+            ? startLive(widget.initialAction)
+            : export(widget.initialAction);
       }
     } else if (ctrl && e.logicalKey == LogicalKeyboardKey.keyZ) {
       HardwareKeyboard.instance.isShiftPressed
@@ -306,7 +513,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
           children: [
             Positioned.fill(
               child: Texture(
-                textureId: widget.display.textureId,
+                textureId: redactedTexture ?? widget.display.textureId,
                 filterQuality: FilterQuality.none,
               ),
             ),
@@ -326,7 +533,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                 },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTapUp: (e) => confirmCandidate(e.localPosition),
+                  onTapUp: (e) => tap(e.localPosition),
                   dragStartBehavior: DragStartBehavior.down,
                   onPanStart: begin,
                   onPanUpdate: update,
@@ -423,6 +630,18 @@ class _CaptureEditorState extends State<CaptureEditor> {
                             () => setState(() => tool = AnnotationTool.pen),
                             selected: tool == AnnotationTool.pen,
                           ),
+                          for (final entry in [
+                            (AnnotationTool.move, Icons.open_with, '移动选区'),
+                            (AnnotationTool.text, Icons.title, '文字标注'),
+                            (AnnotationTool.mosaic, Icons.grid_on, '马赛克'),
+                            (AnnotationTool.blur, Icons.blur_on, '模糊'),
+                          ])
+                            button(
+                              entry.$2,
+                              entry.$3,
+                              () => setState(() => tool = entry.$1),
+                              selected: tool == entry.$1,
+                            ),
                           for (final c in [
                             const Color(0xFFFF665C),
                             const Color(0xFFFFD65C),
@@ -464,6 +683,24 @@ class _CaptureEditorState extends State<CaptureEditor> {
                             '重做 ⌘⇧Z',
                             history.canRedo ? history.redo : null,
                           ),
+                          if (widget.caps.liveCapture == true &&
+                              widget.display.displayId != 'image') ...[
+                            button(
+                              Icons.unfold_more,
+                              '长截图',
+                              () => startLive('scroll'),
+                            ),
+                            button(
+                              Icons.videocam_outlined,
+                              '录屏',
+                              () => startLive('mp4'),
+                            ),
+                            button(
+                              Icons.gif_box_outlined,
+                              'GIF',
+                              () => startLive('gif'),
+                            ),
+                          ],
                           button(Icons.restart_alt, '重新框选', reset),
                           if (widget.caps.ocr)
                             button(
@@ -487,7 +724,15 @@ class _CaptureEditorState extends State<CaptureEditor> {
                           FilledButton.icon(
                             onPressed: exporting
                                 ? null
-                                : () => export(widget.initialAction),
+                                : () =>
+                                      [
+                                        'scroll',
+                                        'mp4',
+                                        'mov',
+                                        'gif',
+                                      ].contains(widget.initialAction)
+                                      ? startLive(widget.initialAction)
+                                      : export(widget.initialAction),
                             style: FilledButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
@@ -504,6 +749,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
                                   )
                                 : const Icon(Icons.check, size: 17),
                             label: Text(switch (widget.initialAction) {
+                              'scroll' => '开始长截图',
+                              'mp4' || 'mov' || 'gif' => '开始录制',
                               'ocr' => '提取文字',
                               'pin' => '置顶',
                               _ => '复制',

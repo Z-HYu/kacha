@@ -32,7 +32,9 @@ jobs:
       - run: flutter test packages/annotation_engine/test apps/kacha/test
       - name: Test native region geometry and Vision detection
         if: runner.os == 'macOS'
-        run: bash scripts/test_macos_regions.sh
+        run: |
+          bash scripts/test_macos_regions.sh
+          bash scripts/test_macos_live.sh
       - name: Build macOS sandbox app
         if: runner.os == 'macOS'
         working-directory: apps/kacha
@@ -41,10 +43,19 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/kacha
         run: flutter build windows --release
+      - name: Package macOS drag-to-Applications disk image
+        if: runner.os == 'macOS'
+        run: bash scripts/package_macos.sh
+      - name: Install Windows packaging tool
+        if: runner.os == 'Windows'
+        run: choco install innosetup --yes --no-progress
+      - name: Package Windows installer
+        if: runner.os == 'Windows'
+        run: pwsh scripts/package_windows.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: kacha-${{ runner.os }}
           path: |
-            apps/kacha/build/macos/Build/Products/Release/*.app
+            dist/*
             apps/kacha/build/windows/x64/runner/Release/
           if-no-files-found: error

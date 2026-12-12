@@ -118,6 +118,8 @@ class CaptureCapabilities {
     required this.ocr,
     required this.pin,
     this.captureShortcut,
+    this.liveCapture,
+    this.settings,
   });
 
   bool screenshot;
@@ -128,12 +130,18 @@ class CaptureCapabilities {
 
   String? captureShortcut;
 
+  bool? liveCapture;
+
+  bool? settings;
+
   List<Object?> _toList() {
     return <Object?>[
       screenshot,
       ocr,
       pin,
       captureShortcut,
+      liveCapture,
+      settings,
     ];
   }
 
@@ -147,6 +155,8 @@ class CaptureCapabilities {
       ocr: result[1]! as bool,
       pin: result[2]! as bool,
       captureShortcut: result[3] as String?,
+      liveCapture: result[4] as bool?,
+      settings: result[5] as bool?,
     );
   }
 
@@ -159,7 +169,7 @@ class CaptureCapabilities {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(screenshot, other.screenshot) && _deepEquals(ocr, other.ocr) && _deepEquals(pin, other.pin) && _deepEquals(captureShortcut, other.captureShortcut);
+    return _deepEquals(screenshot, other.screenshot) && _deepEquals(ocr, other.ocr) && _deepEquals(pin, other.pin) && _deepEquals(captureShortcut, other.captureShortcut) && _deepEquals(liveCapture, other.liveCapture) && _deepEquals(settings, other.settings);
   }
 
   @override
@@ -409,6 +419,7 @@ class ExportRequest {
     required this.cropRectLogical,
     required this.devicePixelRatio,
     this.annotationOverlayPng,
+    this.redactions,
     required this.saveToFile,
     required this.copyToClipboard,
   });
@@ -423,6 +434,8 @@ class ExportRequest {
 
   Uint8List? annotationOverlayPng;
 
+  List<CaptureRegion>? redactions;
+
   bool saveToFile;
 
   bool copyToClipboard;
@@ -434,6 +447,7 @@ class ExportRequest {
       cropRectLogical,
       devicePixelRatio,
       annotationOverlayPng,
+      redactions,
       saveToFile,
       copyToClipboard,
     ];
@@ -450,8 +464,9 @@ class ExportRequest {
       cropRectLogical: (result[2]! as List<Object?>).cast<double>(),
       devicePixelRatio: result[3]! as double,
       annotationOverlayPng: result[4] as Uint8List?,
-      saveToFile: result[5]! as bool,
-      copyToClipboard: result[6]! as bool,
+      redactions: (result[5] as List<Object?>?)?.cast<CaptureRegion>(),
+      saveToFile: result[6]! as bool,
+      copyToClipboard: result[7]! as bool,
     );
   }
 
@@ -464,7 +479,77 @@ class ExportRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sessionId, other.sessionId) && _deepEquals(displayId, other.displayId) && _deepEquals(cropRectLogical, other.cropRectLogical) && _deepEquals(devicePixelRatio, other.devicePixelRatio) && _deepEquals(annotationOverlayPng, other.annotationOverlayPng) && _deepEquals(saveToFile, other.saveToFile) && _deepEquals(copyToClipboard, other.copyToClipboard);
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(displayId, other.displayId) && _deepEquals(cropRectLogical, other.cropRectLogical) && _deepEquals(devicePixelRatio, other.devicePixelRatio) && _deepEquals(annotationOverlayPng, other.annotationOverlayPng) && _deepEquals(redactions, other.redactions) && _deepEquals(saveToFile, other.saveToFile) && _deepEquals(copyToClipboard, other.copyToClipboard);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+}
+
+class LiveCaptureConfig {
+  LiveCaptureConfig({
+    required this.sessionId,
+    required this.displayId,
+    required this.rect,
+    required this.mode,
+    required this.systemAudio,
+    required this.microphone,
+    required this.fps,
+  });
+
+  String sessionId;
+
+  String displayId;
+
+  List<double> rect;
+
+  String mode;
+
+  bool systemAudio;
+
+  bool microphone;
+
+  int fps;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      sessionId,
+      displayId,
+      rect,
+      mode,
+      systemAudio,
+      microphone,
+      fps,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static LiveCaptureConfig decode(Object result) {
+    result as List<Object?>;
+    return LiveCaptureConfig(
+      sessionId: result[0]! as String,
+      displayId: result[1]! as String,
+      rect: (result[2]! as List<Object?>).cast<double>(),
+      mode: result[3]! as String,
+      systemAudio: result[4]! as bool,
+      microphone: result[5]! as bool,
+      fps: result[6]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! LiveCaptureConfig || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(displayId, other.displayId) && _deepEquals(rect, other.rect) && _deepEquals(mode, other.mode) && _deepEquals(systemAudio, other.systemAudio) && _deepEquals(microphone, other.microphone) && _deepEquals(fps, other.fps);
   }
 
   @override
@@ -501,6 +586,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is ExportRequest) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
+    }    else if (value is LiveCaptureConfig) {
+      buffer.putUint8(136);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -524,6 +612,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return PixelPatch.decode(readValue(buffer)!);
       case 135:
         return ExportRequest.decode(readValue(buffer)!);
+      case 136:
+        return LiveCaptureConfig.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -692,6 +782,25 @@ class CaptureHostApi {
     return pigeonVar_replyValue! as PixelPatch;
   }
 
+  Future<int> renderRedactedPreview(String sessionId, String displayId, List<CaptureRegion> redactions) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.renderRedactedPreview$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sessionId, displayId, redactions]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
   Future<String?> exportAnnotatedImage(ExportRequest request) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.exportAnnotatedImage$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -747,6 +856,174 @@ class CaptureHostApi {
     )
     ;
   }
+
+  Future<void> startLiveCapture(LiveCaptureConfig config) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.startLiveCapture$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[config]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<String?> finishLiveCapture(bool cancel) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.finishLiveCapture$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[cancel]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as String?;
+  }
+
+  Future<String> getPreferences() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.getPreferences$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  Future<String> updatePreferences(String json) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.updatePreferences$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[json]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  Future<String?> pickAutoSaveFolder() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.pickAutoSaveFolder$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as String?;
+  }
+
+  Future<String> getAiKey() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.getAiKey$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  Future<void> setAiKey(String key) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.setAiKey$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[key]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<CaptureSession> editImage(String imagePath) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.editImage$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[imagePath]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CaptureSession;
+  }
+
+  Future<void> revealFile(String path) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.revealFile$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[path]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
 }
 
 abstract class CaptureFlutterApi {
@@ -757,6 +1034,12 @@ abstract class CaptureFlutterApi {
   void onActiveDisplayChanged(String displayId);
 
   void onCaptureInterrupted(String reason);
+
+  void onLiveCaptureProgress(String mode, int height, double seconds, String message);
+
+  void onLiveCaptureCompleted(String path, String mode);
+
+  void onPinAction(String path, String action);
 
   static void setUp(CaptureFlutterApi? api, {BinaryMessenger? binaryMessenger, String messageChannelSuffix = '',}) {
     messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
@@ -812,6 +1095,74 @@ abstract class CaptureFlutterApi {
           final String arg_reason = args[0]! as String;
           try {
             api.onCaptureInterrupted(arg_reason);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureProgress$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_mode = args[0]! as String;
+          final int arg_height = args[1]! as int;
+          final double arg_seconds = args[2]! as double;
+          final String arg_message = args[3]! as String;
+          try {
+            api.onLiveCaptureProgress(arg_mode, arg_height, arg_seconds, arg_message);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureCompleted$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_path = args[0]! as String;
+          final String arg_mode = args[1]! as String;
+          try {
+            api.onLiveCaptureCompleted(arg_path, arg_mode);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onPinAction$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_path = args[0]! as String;
+          final String arg_action = args[1]! as String;
+          try {
+            api.onPinAction(arg_path, arg_action);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

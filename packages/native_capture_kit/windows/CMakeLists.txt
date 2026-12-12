@@ -19,6 +19,7 @@ set(PLUGIN_NAME "native_capture_kit_plugin")
 # Any new source files that you add to the plugin should be added here.
 list(APPEND PLUGIN_SOURCES
   "native_capture_kit_plugin.cpp"
+  "windows_support.cpp"
   "native_capture_kit_plugin.h"
   "capture_api.g.cpp"
   "capture_api.g.h"
@@ -35,7 +36,9 @@ add_library(${PLUGIN_NAME} SHARED
 # Apply a standard set of build settings that are configured in the
 # application-level CMakeLists.txt. This can be removed for plugins that want
 # full control over build settings.
-apply_standard_settings(${PLUGIN_NAME})
+target_compile_features(${PLUGIN_NAME} PUBLIC cxx_std_17)
+target_compile_options(${PLUGIN_NAME} PRIVATE /W4 /EHsc /utf-8)
+target_compile_definitions(${PLUGIN_NAME} PRIVATE _HAS_EXCEPTIONS=1 NOMINMAX)
 
 # Symbols are hidden by default to reduce the chance of accidental conflicts
 # between plugins. This should not be removed; any symbols that should be
@@ -48,7 +51,7 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 # dependencies here.
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin)
+target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin d3d11 dxgi dwmapi gdiplus shlwapi shcore ole32 shell32 windowsapp advapi32)
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an
