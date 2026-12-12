@@ -1,0 +1,352 @@
+import Cocoa
+import FlutterMacOS
+import ScreenCaptureKit
+import CoreImage
+import Carbon
+import Vision
+import UniformTypeIdentifiers
+
+private final class SnapshotTexture: NSObject, FlutterTexture {
+  let buffer: CVPixelBuffer
+  init(_ buffer: CVPixelBuffer) { self.buffer = buffer }
+  func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? { .passRetained(buffer) }
+}
+
+private struct FrozenDisplay {
+  let screen: NSScreen
+  let texture: SnapshotTexture
+  let textureId: Int64
+  let image: CGImage
+  let descriptor: DisplaySnapshot
+}
+
+public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostApi, NSWindowDelegate {
+  private let registrar: FlutterPluginRegistrar
+  private let events: CaptureFlutterApi
+  private let context = CIContext(options: [.cacheIntermediates: false])
+  private var frames: [String: FrozenDisplay] = [:]
+  private var sessionId: String?
+  private var activeDisplayId = ""
+  private var capturing = false
+  private var selectionLocked = false
+  private var frozenWindows: [NSWindow] = []
+  private var pins: [NSWindow] = []
+  private var mouseTimer: Timer?
+  private var previousFrame: NSRect?
+  private var previousStyle: NSWindow.StyleMask?
+  private var statusItem: NSStatusItem?
+  private var hotKey: EventHotKeyRef?
+  private var hotKeyHandler: EventHandlerRef?
+  private var screenObserver: NSObjectProtocol?
+  private var window: NSWindow? { registrar.view?.window }
+
+  init(registrar: FlutterPluginRegistrar) {
+    self.registrar = registrar
+    events = CaptureFlutterApi(binaryMessenger: registrar.messenger)
+    super.init()
+    installMenuAndHotkey()
+    screenObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      guard let self, self.sessionId != nil else { return }
+      self.cleanup()
+      self.events.onCaptureInterrupted(reason: "显示器配置已改变，请重新截图。") { _ in }
+    }
+  }
+
+  public static func register(with registrar: FlutterPluginRegistrar) {
+    let plugin = NativeCaptureKitPlugin(registrar: registrar)
+    CaptureHostApiSetup.setUp(binaryMessenger: registrar.messenger, api: plugin)
+    registrar.publish(plugin)
+  }
+
+  deinit {
+    if let hotKey { UnregisterEventHotKey(hotKey) }
+    if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+    if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+    mouseTimer?.invalidate()
+  }
+
+  func capabilities() throws -> CaptureCapabilities {
+    CaptureCapabilities(screenshot: true, ocr: true, pin: true)
+  }
+  func checkScreenCapturePermission() throws -> CapturePermission {
+    CGPreflightScreenCaptureAccess() ? .granted : .notDetermined
+  }
+  func openScreenCaptureSettings() throws {
+    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+  }
+
+  func startCaptureSession(completion: @escaping (Result<CaptureSession, Error>) -> Void) {
+    guard !capturing, sessionId == nil else {
+      completion(.failure(failure("busy", "已有截图正在进行。"))); return
+    }
+    capturing = true
+    window?.orderOut(nil)
+    Task { @MainActor in
+      do {
+        // The system owns the permission prompt. Refusal is a recoverable result;
+        // no overlay is shown until every display has been captured successfully.
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+        let screens = NSScreen.screens
+        for screen in screens {
+          guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                let display = content.displays.first(where: { $0.displayID == number.uint32Value }) else { continue }
+          let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
+          let config = SCStreamConfiguration()
+          config.width = Int(screen.frame.width * screen.backingScaleFactor)
+          config.height = Int(screen.frame.height * screen.backingScaleFactor)
+          config.pixelFormat = kCVPixelFormatType_32BGRA
+          config.showsCursor = false
+          config.colorSpaceName = CGColorSpace.sRGB
+          let sample = try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: config)
+          guard let buffer = CMSampleBufferGetImageBuffer(sample),
+                let image = context.createCGImage(CIImage(cvPixelBuffer: buffer),
+                  from: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))) else {
+            throw failure("capture-failed", "无法读取屏幕图像。")
+          }
+          let texture = SnapshotTexture(buffer)
+          let textureId = registrar.textures.register(texture)
+          registrar.textures.textureFrameAvailable(textureId)
+          let id = String(display.displayID)
+          let descriptor = DisplaySnapshot(displayId: id, textureId: textureId,
+            logicalX: screen.frame.minX, logicalY: screen.frame.minY,
+            logicalWidth: screen.frame.width, logicalHeight: screen.frame.height,
+            devicePixelRatio: Double(CVPixelBufferGetWidth(buffer)) / screen.frame.width)
+          frames[id] = FrozenDisplay(screen: screen, texture: texture,
+            textureId: textureId, image: image, descriptor: descriptor)
+        }
+        guard !frames.isEmpty else { throw failure("no-display", "没有可用的显示器。") }
+        let id = UUID().uuidString
+        sessionId = id
+        activeDisplayId = frames.first(where: { $0.value.screen.frame.contains(NSEvent.mouseLocation) })?.key ?? frames.keys.sorted()[0]
+        showOverlays()
+        capturing = false
+        completion(.success(CaptureSession(sessionId: id, activeDisplayId: activeDisplayId,
+          displays: frames.values.map(\.descriptor).sorted { $0.displayId < $1.displayId })))
+      } catch {
+        capturing = false
+        cleanup()
+        completion(.failure(failure("capture-denied", "截图未完成。请允许屏幕录制权限后重试。\n\(error.localizedDescription)")))
+      }
+    }
+  }
+
+  func endCaptureSession(sessionId: String) throws {
+    guard self.sessionId == sessionId else { return }
+    cleanup()
+  }
+  func setSelectionLocked(locked: Bool) throws { selectionLocked = locked }
+
+  private func showOverlays() {
+    guard let window else { return }
+    previousFrame = window.frame
+    previousStyle = window.styleMask
+    for frame in frames.values {
+      let background = NSWindow(contentRect: frame.screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+      background.isReleasedWhenClosed = false
+      background.level = .screenSaver
+      background.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+      background.ignoresMouseEvents = true
+      let imageView = NSImageView(frame: NSRect(origin: .zero, size: frame.screen.frame.size))
+      imageView.image = NSImage(cgImage: frame.image, size: frame.screen.frame.size)
+      imageView.imageScaling = .scaleAxesIndependently
+      background.contentView = imageView
+      background.orderFrontRegardless()
+      frozenWindows.append(background)
+    }
+    window.styleMask = [.borderless]
+    window.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+    window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    window.hasShadow = false
+    moveToActiveDisplay()
+    NSApp.activate(ignoringOtherApps: true)
+    window.makeKeyAndOrderFront(nil)
+    mouseTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
+      guard let self, !self.selectionLocked,
+            let next = self.frames.first(where: { $0.value.screen.frame.contains(NSEvent.mouseLocation) })?.key,
+            next != self.activeDisplayId else { return }
+      self.activeDisplayId = next
+      self.moveToActiveDisplay()
+      self.events.onActiveDisplayChanged(displayId: next) { _ in }
+    }
+  }
+  private func moveToActiveDisplay() {
+    if let frame = frames[activeDisplayId] { window?.setFrame(frame.screen.frame, display: true) }
+  }
+  private func cleanup() {
+    mouseTimer?.invalidate(); mouseTimer = nil
+    frozenWindows.forEach { $0.close() }; frozenWindows.removeAll()
+    if let style = previousStyle { window?.styleMask = style }
+    if let frame = previousFrame { window?.setFrame(frame, display: true) }
+    window?.level = .normal
+    window?.collectionBehavior = [.managed]
+    window?.hasShadow = true
+    window?.makeKeyAndOrderFront(nil)
+    previousStyle = nil; previousFrame = nil
+    for frame in frames.values { registrar.textures.unregisterTexture(frame.textureId) }
+    frames.removeAll(); sessionId = nil; selectionLocked = false
+  }
+
+  private func frameFor(_ session: String, _ display: String) throws -> FrozenDisplay {
+    guard session == sessionId, let frame = frames[display] else {
+      throw failure("expired-session", "截图会话已结束，请重新截图。")
+    }
+    return frame
+  }
+  func samplePixelPatch(sessionId: String, displayId: String, logicalX: Double, logicalY: Double, radius: Int64) throws -> PixelPatch {
+    let frame = try frameFor(sessionId, displayId)
+    guard logicalX.isFinite, logicalY.isFinite, (0...16).contains(radius) else {
+      throw failure("invalid-pixel", "无效的像素坐标。")
+    }
+    let buffer = frame.texture.buffer
+    let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+    let x = min(width - 1, max(0, Int(logicalX * frame.descriptor.devicePixelRatio)))
+    let y = min(height - 1, max(0, Int(logicalY * frame.descriptor.devicePixelRatio)))
+    let r = Int(radius), side = r * 2 + 1
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else {
+      throw failure("pixel-unavailable", "像素读取失败。")
+    }
+    let stride = CVPixelBufferGetBytesPerRow(buffer)
+    var bytes = [UInt8](); bytes.reserveCapacity(side * side * 4)
+    for dy in -r...r { for dx in -r...r {
+      let offset = min(height - 1, max(0, y + dy)) * stride + min(width - 1, max(0, x + dx)) * 4
+      bytes.append(contentsOf: [base[offset + 2], base[offset + 1], base[offset], 255])
+    } }
+    let center = (r * side + r) * 4
+    return PixelPatch(centerHex: String(format: "#%02X%02X%02X", bytes[center], bytes[center + 1], bytes[center + 2]),
+      rgbaBytes: FlutterStandardTypedData(bytes: Data(bytes)), sideLength: Int64(side))
+  }
+
+  func exportAnnotatedImage(request: ExportRequest, completion: @escaping (Result<String?, Error>) -> Void) {
+    do {
+      let frame = try frameFor(request.sessionId, request.displayId)
+      let rect = request.cropRectLogical
+      let scale = frame.descriptor.devicePixelRatio
+      guard rect.count == 4, rect.allSatisfy(\.isFinite),
+            abs(scale - request.devicePixelRatio) < 0.001,
+            rect[0] >= 0, rect[1] >= 0, rect[2] > 0, rect[3] > 0 else {
+        throw failure("invalid-crop", "无效的截图范围。")
+      }
+      let crop = CGRect(x: (rect[0] * scale).rounded(), y: (rect[1] * scale).rounded(),
+        width: (rect[2] * scale).rounded(), height: (rect[3] * scale).rounded())
+      guard crop.maxX <= CGFloat(frame.image.width), crop.maxY <= CGFloat(frame.image.height),
+            let source = frame.image.cropping(to: crop),
+            let canvas = CGContext(data: nil, width: source.width, height: source.height,
+              bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        throw failure("invalid-crop", "选区超出屏幕范围。")
+      }
+      let bounds = CGRect(x: 0, y: 0, width: source.width, height: source.height)
+      canvas.draw(source, in: bounds)
+      if let data = request.annotationOverlayPng?.data {
+        guard let provider = CGDataProvider(data: data as CFData),
+              let overlay = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              overlay.width == source.width, overlay.height == source.height else {
+          throw failure("overlay-size", "标注层与原图的像素尺寸不一致。")
+        }
+        canvas.draw(overlay, in: bounds)
+      }
+      guard let merged = canvas.makeImage(),
+            let png = NSBitmapImageRep(cgImage: merged).representation(using: .png, properties: [:]) else {
+        throw failure("export-failed", "PNG 编码失败。")
+      }
+      if request.saveToFile {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "Kacha-\(Int(Date().timeIntervalSince1970)).png"
+        frozenWindows.forEach { $0.orderOut(nil) }; window?.orderOut(nil)
+        panel.begin { [weak self] response in
+          guard let self else { return }
+          defer {
+            self.frozenWindows.forEach { $0.orderFrontRegardless() }
+            self.window?.makeKeyAndOrderFront(nil)
+          }
+          guard response == .OK, let url = panel.url else { completion(.success(nil)); return }
+          do {
+            try png.write(to: url, options: .atomic)
+            if request.copyToClipboard { self.copy(png) }
+            completion(.success(url.path))
+          } catch { completion(.failure(error)) }
+        }
+      } else {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Kacha", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("\(UUID().uuidString).png")
+        try png.write(to: url, options: .atomic)
+        if request.copyToClipboard { copy(png) }
+        completion(.success(url.path))
+      }
+    } catch { completion(.failure(error)) }
+  }
+  private func copy(_ png: Data) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setData(png, forType: .png)
+  }
+  func recognizeTextFromFile(imagePath: String, completion: @escaping (Result<String, Error>) -> Void) {
+    Task {
+      do {
+        var request = RecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = [Locale.Language(identifier: "zh-Hans"), Locale.Language(identifier: "en-US")]
+        let observations = try await request.perform(on: URL(fileURLWithPath: imagePath))
+        let text = observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        await MainActor.run { completion(.success(text)) }
+      } catch { await MainActor.run { completion(.failure(error)) } }
+    }
+  }
+  func createPinWindow(imagePath: String, devicePixelRatio: Double) throws {
+    guard devicePixelRatio.isFinite, devicePixelRatio > 0, let image = NSImage(contentsOfFile: imagePath) else {
+      throw failure("invalid-image", "无法打开贴图。")
+    }
+    let rep = image.representations.first!
+    let size = NSSize(width: Double(rep.pixelsWide) / devicePixelRatio, height: Double(rep.pixelsHigh) / devicePixelRatio)
+    let panel = NSPanel(contentRect: NSRect(origin: NSEvent.mouseLocation, size: size),
+      styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.title = "Kacha · 贴图"
+    panel.isReleasedWhenClosed = false
+    panel.level = .floating
+    panel.hidesOnDeactivate = false
+    panel.isMovableByWindowBackground = true
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+    view.image = image; view.imageScaling = .scaleProportionallyUpOrDown
+    panel.contentView = view; panel.delegate = self
+    pins.append(panel); panel.orderFrontRegardless()
+  }
+  public func windowWillClose(_ notification: Notification) {
+    if let window = notification.object as? NSWindow { pins.removeAll { $0 === window } }
+  }
+  private func failure(_ code: String, _ message: String) -> PigeonError {
+    PigeonError(code: code, message: message, details: nil)
+  }
+  private func installMenuAndHotkey() {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    item.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "Kacha 咔嚓")
+    let menu = NSMenu()
+    let capture = NSMenuItem(title: "截取屏幕", action: #selector(triggerCapture), keyEquivalent: "")
+    capture.target = self; menu.addItem(capture)
+    let show = NSMenuItem(title: "打开 Kacha", action: #selector(showMain), keyEquivalent: "")
+    show.target = self; menu.addItem(show)
+    menu.addItem(.separator())
+    menu.addItem(withTitle: "退出 Kacha", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    item.menu = menu; statusItem = item
+    var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    InstallEventHandler(GetApplicationEventTarget(), { _, _, data in
+      guard let data else { return OSStatus(eventNotHandledErr) }
+      let plugin = Unmanaged<NativeCaptureKitPlugin>.fromOpaque(data).takeUnretainedValue()
+      plugin.triggerCapture(); return noErr
+    }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &hotKeyHandler)
+    let id = EventHotKeyID(signature: 0x4B414348, id: 1)
+    let status = RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(cmdKey | shiftKey), id, GetApplicationEventTarget(), 0, &hotKey)
+    if status != noErr { capture.title = "截取屏幕（快捷键被占用）" }
+  }
+  @objc private func triggerCapture() {
+    guard !capturing, sessionId == nil else { return }
+    events.onGlobalHotkeyTriggered { _ in }
+  }
+  @objc private func showMain() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+}

@@ -1,0 +1,183 @@
+将最低支持版本提高到 macOS 15.0+（Sequoia）（并同步建议将 Windows 基线对齐到 Windows 10 21H2 / Build 20348+ 或 Windows 11），可以直接砍掉原方案中约 30%–40% 的原生兼容胶水代码，并把上一轮识别出的 6 处高危技术漏洞一并闭环。
+
+以下为面向 macOS 15.0+ / Windows 双端、MAS App Sandbox 合规的最终优化架构方案。
+
+一、macOS 15.0+ 架构减负清单
+
+放弃 macOS 12–14 历史包袱后，以下 4 个核心模块可直接切换为系统原生高阶 API：
+
+⚬ 原生直出录屏（SCRecordingOutput）：macOS 15.0 新增 SCRecordingOutput，允许 SCStream 直接将 H.264/HEVC 视频与音频写入磁盘文件，彻底删掉手写 AVAssetWriter 与 CMSampleBuffer 写入管线。
+⚬ 系统音 + 麦克风原生混采（captureMicrophone）：macOS 15.0 的 SCStreamConfiguration 原生支持同时开启 capturesAudio = true 与 captureMicrophone = true，不再需要另起 AVAudioEngine 手动处理音画时钟漂移。
+⚬ 纯单帧抓屏（SCScreenshotManager）：统一使用 SCScreenshotManager.captureSampleBuffer 直接获取单帧缓冲，取出 CVPixelBuffer 绑定至 FlutterTexture，省去单帧 SCStream 冷启动与销毁开销。
+⚬ Swift 原生 OCR 与开机自启：OCR 升级为 macOS 15.0+ 的 Swift 原生 RecognizeTextRequest（async/await 值类型接口，避开旧 VNRecognizeTextRequest 桥接负担）；开机自启统一走 SMAppService.mainApp，彻底移除内嵌 LoginHelper.app Target 与独立沙盒签名配置。
+
+macOS 15+ 专属风控点：macOS 15 引入了屏幕录制权限的定期系统复审弹窗（不走 SCContentSharingPicker 时定期触发）。由于快捷键截图无法采用交互式 Picker，原生层必须把用户点击“取消/拒绝”视为正常状态流转，静默中止本次截屏并引导授权，严禁触发遮罩卡死或崩溃。
+
+二、终版双端底层映射架构（漏洞已全量闭环）
+
+子系统	macOS 实现（Swift, 15.0+）	Windows 实现（C++17, Win10 20348+ / Win11）	核心优化说明
+屏幕单帧抓取	SCScreenshotManager.captureSampleBuffer	DXGI Desktop Duplication + Direct3D11	Windows 放弃 WGC 单帧抓屏，消除初始化延迟与黄框隐患
+预览与取色	FlutterTextureRegistry（CVPixelBuffer 零拷贝） + 原生 IOSurface 像素采样接口	FlutterTextureRegistry（ID3D11Texture2D） + Staging Buffer 像素采样	解决 Flutter Texture 无法直接读取像素实现 11×11 放大镜/HEX 取色的问题
+无损高清导出	Dart 离屏绘制透明标注层 → 原生 CoreGraphics / Metal 与原图 1:1 合成	Dart 离屏绘制透明标注层 → 原生 Direct2D / WIC 与原图 1:1 合成	解决 Texture 无法绘制进 ui.PictureRecorder 的死结，且杜绝大图跨通道拷贝
+多显示器覆盖窗	每屏原生静态冻结背景 NSWindow + 单预热 Flutter 交互窗随鼠标跨屏迁移	每屏原生静态冻结 HWND（Per-Monitor DPI V2） + 单 Flutter 交互窗迁移	杜绝多屏多引擎内存飙升与 Riverpod 状态隔离，保证 100ms 以内呼出
+窗口自动吸边	SCShareableContent.windows（过滤自身、桌面与不可见幽灵窗）	EnumWindows + DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)	维持 MAS 纯沙盒合规，不触碰辅助功能权限
+滚动长截图	4 条镂空穿透边框窗 + SCStream（30–60fps 采集，增量触发拼接）	镂空穿透边框（SetWindowRgn） + WGC（30–60fps） + 可选 SendInput	解决全屏遮罩拦截滚轮死锁；高帧率采集防止触控板惯性滚动断层
+区域录屏（MP4）	SCStream + SCRecordingOutput（capturesAudio + captureMicrophone）	WGC（IsBorderRequired = false） + Media Foundation + WASAPI Loopback	macOS 零手写 Muxer；Windows 对齐 20348+ 原生隐藏录制黄框
+GIF 导出	录屏走 SCStreamOutput 抽帧 → ImageIO 或共享 C++ MIT 量化器	录屏抽帧 → 共享 C++ MIT 量化器（NeuQuant/Wu + giflib）	彻底移除 AGPL-3.0 协议的 gifski，消除闭源与 MAS 协议冲突
+本地离线 OCR	Swift Vision（RecognizeTextRequest）	WinRT Windows.Media.Ocr.OcrEngine + 缺失语言包检测引导	macOS 用现代异步接口；Windows 预留可选 ONNX（RapidOCR）扩展口
+置顶贴图（Pin）	轻量无边框 NSPanel（level = .floating，带 backingScaleFactor 适配）	轻量无边框 HWND（WS_EX_TOPMOST + Direct2D）	强制透传 devicePixelRatio，单窗内存压在 15MB 以内
+全局热键 / 托盘	Carbon RegisterEventHotKey + NSStatusItem（LSUIElement = true）	Win32 RegisterHotKey + Shell_NotifyIconW	双端 100% 原生免额外高危权限
+持久化与自启	NSSavePanel + Security-Scoped Bookmark；SMAppService.mainApp	标准保存对话框 + 注册表/StartupTask	砍掉 LoginHelper 辅助包
+
+三、关键链路修正设计
+
+1. 渲染、取色与无损合成导出链路
+
+原方案试图让 ui.PictureRecorder 直接重绘包含 Texture 的画布，这在 Flutter 引擎层不可行。修正为“展示零拷贝、编辑纯透明、导出原生合成”：
+
+1. 抓取与驻留：按下热键，原生端一次性抓取所有显示器帧，缓存于原生会话内存（CaptureSession），并向 Flutter 注册每屏的 textureId。
+2. 放大镜与取色：鼠标悬停时，Flutter 按需调用同步/极速原生接口 samplePixelPatch(displayId, px, py, radius)，只返回 11×11（约 484 字节）RGBA 像素块供放大镜渲染与 HEX 计算。
+3. 打码层处理：在选区标注阶段，用户画马赛克/高斯模糊时，仅截取选区对应的原图小块（或在原生层对缓存原图执行对应区域滤镜）叠加渲染；矢量图形留在透明 Dart 画布。
+4. 导出与剪贴板：用户点击复制或保存时，Dart 仅离屏渲染透明背景的标注图层（PNG/RGBA），传给原生接口 exportAnnotatedImage，由原生将原图裁剪区域、打码层与标注层按物理像素 1:1 合成后，直接写入剪贴板或目标路径，不走大图回传 Dart。
+
+2. 多显示器单引擎迁移与长截图事件穿透
+
+⚬ 常规截图态：热键触发后，所有显示器立刻弹出原生无边框静态冻结窗（绘制刚捕获的屏幕纹理，耗时约 20–40ms），同时将唯一常驻预热的 Flutter 窗口对齐并置顶到鼠标当前所在显示器。若用户尚未拉框就把鼠标移至另一块屏幕，原生层直接移动该 Flutter 窗口并切换绑定的 displayId 与 textureId。
+⚬ 长截图态：用户点击“长截图”确认选区后，Flutter 交互窗隐藏或收缩为选区外侧的独立悬浮预览/控制条，选区四周改由原生绘制 4 条独立细边框（或鼠标事件穿透遮罩），选区内部完全透明且不拦截任何鼠标滚轮与点击事件。后台 SCStream/WGC 以 30–60fps 持续拉取选区子画面，C++ scroll_stitch_core 先做轻量帧间差分，仅在有效位移达标时执行拼缝与羽化，完成后落盘临时文件并将路径返回给 Flutter。
+
+3. macOS 15+ 双模式录屏管线
+
+⚬ MP4/MOV 导出模式：直接给 SCStream 挂载 SCRecordingOutput，配置目标文件路径、编码格式（H.264/HEVC）、帧率、capturesAudio 与 captureMicrophone。录制结束直接输出成品视频，零手动帧队列管理。
+⚬ GIF 导出模式：不挂载 SCRecordingOutput，改挂 SCStreamOutput 以目标帧率（如 15fps）接收 CMSampleBuffer，直接送入共享 C++ 量化编码库流式写 GIF 文件，避免先录大 MP4 再二次转码的等待延迟。
+
+四、修订版 Pigeon 双向桥接契约
+
+补齐反向事件通道（@FlutterApi）、像素取色、原生合成导出、权限/书签管理，并将所有大文件交互改为文件路径传递：
+
+// packages/native_capture_kit_platform_interface/pigeons/capture_api.dart
+
+enum RecordingFormat { mp4, mov, gif }
+enum CapturePermissionStatus { granted, denied, notDetermined, restricted }
+
+class DisplaySnapshot {
+  DisplaySnapshot({
+    required this.displayId,
+    required this.textureId,
+    required this.logicalX,
+    required this.logicalY,
+    required this.logicalWidth,
+    required this.logicalHeight,
+    required this.devicePixelRatio,
+  });
+  final String displayId;
+  final int textureId;
+  final double logicalX;
+  final double logicalY;
+  final double logicalWidth;
+  final double logicalHeight;
+  final double devicePixelRatio;
+}
+
+class PixelPatch {
+  PixelPatch({required this.centerHex, required this.rgbaBytes, required this.sideLength});
+  final String centerHex;
+  final Uint8List rgbaBytes; // 例如 11x11x4 = 484 bytes
+  final int sideLength;
+}
+
+class ExportRequest {
+  ExportRequest({
+    required this.sessionId,
+    required this.displayId,
+    required this.cropRectLogical, // [x, y, w, h]
+    required this.devicePixelRatio,
+    this.annotationOverlayPng,     // Dart 离屏导出的透明标注层
+    this.mosaicRectsLogical,       // 原生层直接执行硬件马赛克/模糊区域
+    this.outputFilePath,           // 为空时仅写入剪贴板
+    required this.copyToClipboard,
+  });
+  final String sessionId;
+  final String displayId;
+  final List<double> cropRectLogical;
+  final double devicePixelRatio;
+  final Uint8List? annotationOverlayPng;
+  final List<List<double>>? mosaicRectsLogical;
+  final String? outputFilePath;
+  final bool copyToClipboard;
+}
+
+@HostApi()
+abstract class CaptureHostApi {
+  // 权限与沙盒书签
+  @async
+  CapturePermissionStatus checkScreenCapturePermission();
+  @async
+  void openScreenCaptureSettings();
+  @async
+  String? pickAndPersistAutoSaveFolder(); // 返回已保存 Security-Scoped Bookmark 的展示路径
+
+  // 截图会话与零拷贝快照
+  @async
+  List<DisplaySnapshot> startCaptureSession();
+  @async
+  void endCaptureSession(String sessionId);
+  @async
+  List<WindowBounds> listVisibleWindows(String displayId);
+
+  // 放大镜与取色（轻量像素块）
+  @async
+  PixelPatch samplePixelPatch(String sessionId, String displayId, double logicalX, double logicalY, int radius);
+
+  // 原生 1:1 合成导出（支持直接写剪贴板/落盘/返回临时文件供 AI 或贴图复用）
+  @async
+  String exportAnnotatedImage(ExportRequest request);
+
+  // 离线 OCR（直接传临时文件路径，避免大 Uint8List 通道拷贝）
+  @async
+  List<OcrTextBlock> recognizeTextFromFile(String imagePath, List<String> languages);
+
+  // 置顶贴图（补齐 DPI 缩放比）
+  @async
+  String createPinWindow(String imagePath, List<double> logicalBounds, double devicePixelRatio);
+
+  // 区域录屏（macOS 15+ MP4 走 SCRecordingOutput，GIF 走帧流编码）
+  @async
+  void startRecording(RecordingConfig config);
+  @async
+  String stopRecording(); // 返回成品文件路径
+
+  // 长截图（穿透边框 + 30–60fps 流拼接，返回临时文件路径）
+  @async
+  void startScrollStitch(ScrollStitchConfig config);
+  @async
+  String finishScrollStitch();
+}
+
+@FlutterApi()
+abstract class CaptureFlutterApi {
+  // 全局热键触发（如 capture / record / scroll / pin）
+  void onGlobalHotkeyTriggered(String actionId);
+
+  // 鼠标移入其他显示器时通知 Flutter 迁移绑定的 displayId
+  void onActiveDisplayChanged(String displayId);
+
+  // 长截图实时进度（轻量 JPEG 缩略图 + 当前物理总高度）
+  void onScrollStitchProgress(Uint8List thumbnailJpeg, int totalHeightPx);
+
+  // 原生贴图窗右键动作回传（如 "ocr" / "reannotate" / "ask_ai"）
+  void onPinWindowAction(String pinId, String action, String imagePath);
+
+  // 录屏异常或系统撤销权限中断回调
+  void onCaptureInterrupted(String reason);
+}
+
+
+五、优化后的分阶段里程碑（M0–M3）
+
+跨端研发纪律：若当前在 Mac 本机开发，从 M0 起同步配置 GitHub Actions windows-latest CI，保证每一次修改 Pigeon 或 Windows C++ 插件都经过真实 MSVC 编译校验，杜绝“盲写积债”。
+
+阶段	核心交付物	关键 DoD 验收标准
+M0：15+ 沙盒基线与零拷贝通道	Melos Monorepo、终版 Pigeon 双向 IDL、GitHub Actions 双端编译 CI；macOS 15.0+ Sandbox + LSUIElement + 热键 + SCScreenshotManager.captureSampleBuffer → FlutterTexture + 单引擎跨屏迁移原型	Sandbox 开启且多屏连接下，热键呼出冻结遮罩在 100ms 以内；模拟拒绝/取消 macOS 15 定期授权弹窗不崩溃、无残留黑屏窗
+M1：P0 截图与无损标注闭环	窗口吸边、原生取色放大镜、annotation_engine（矢量工具 + Undo/Redo + 透明层离屏绘制）、原生 1:1 合成导出、剪贴板/Bookmark 自动保存；Windows 侧补齐 DXGI Desktop Duplication 抓帧与热键/托盘	双端 Retina / 混合 DPI（如 100% + 150%）选区导出无偏移、无锯齿；单次截图峰值内存可控
+M2：P1 贴图 / OCR / 15+ 原生录屏	轻量原生贴图窗（含右键回传 Flutter）；macOS 15 Swift RecognizeTextRequest + WinRT OCR（含语言包引导）；macOS SCRecordingOutput（含系统音+麦克风）+ Windows WGC/MF 录屏；MIT 许可 C++ GIF 编码器	贴图单窗内存低于 15MB；中英 OCR 响应低于 500ms；1080p/60fps 录屏音画完全同步、无第三方协议污染
+M3：P2 长截图 / AI / MAS 提审	镂空穿透边框 + 30–60fps + scroll_stitch_core 长截图；AI BYOK 流式侧边栏（OCR 优先 / 多模态双策略，无外链支付）；SMAppService.mainApp；MAS TestFlight 沙盒预审与 Windows 打包	触控板快速滚动拼接无断层、长图不 OOM；无 Key 状态下全量本地功能可用，通过 App Review 静态扫描与实测

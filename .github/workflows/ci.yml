@@ -1,0 +1,44 @@
+name: Desktop CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Check generated bridge is current
+        run: |
+          dart run pigeon --input packages/native_capture_kit/pigeons/capture_api.dart
+          git diff --exit-code -- packages/native_capture_kit
+      - run: flutter analyze
+      - run: dart format --output=none --set-exit-if-changed apps/kacha/lib apps/kacha/test packages/annotation_engine packages/native_capture_kit/pigeons
+      - run: flutter test packages/annotation_engine/test apps/kacha/test
+      - name: Build macOS sandbox app
+        if: runner.os == 'macOS'
+        working-directory: apps/kacha
+        run: flutter build macos --release
+      - name: Build Windows runner and native C++ contract
+        if: runner.os == 'Windows'
+        working-directory: apps/kacha
+        run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kacha-${{ runner.os }}
+          path: |
+            apps/kacha/build/macos/Build/Products/Release/*.app
+            apps/kacha/build/windows/x64/runner/Release/
+          if-no-files-found: error

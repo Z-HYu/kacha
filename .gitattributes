@@ -1,0 +1,5 @@
+* text=auto eol=lf
+**/capture_api.g.* linguist-generated=true
+**/CaptureApi.g.swift linguist-generated=true
+# Pigeon 26 emits trailing spaces in generated C++ callback closures.
+**/capture_api.g.cpp -whitespace

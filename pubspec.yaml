@@ -1,0 +1,19 @@
+name: kacha_workspace
+publish_to: none
+environment:
+  sdk: ^3.12.0
+workspace:
+  - apps/kacha
+  - packages/native_capture_kit
+  - packages/annotation_engine
+dev_dependencies:
+  melos: ^7.0.0
+  pigeon: ^26.0.0
+melos:
+  scripts:
+    analyze:
+      run: flutter analyze
+    test:
+      run: melos exec --dir-exists=test -- flutter test
+    generate:
+      run: dart run pigeon --input packages/native_capture_kit/pigeons/capture_api.dart
