@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
 import 'ai_client.dart';
+import 'tool_theme.dart';
 
 class AiDialog extends StatefulWidget {
   const AiDialog({super.key, required this.api, required this.path});
@@ -124,7 +125,7 @@ class _AiDialogState extends State<AiDialog> {
                 child: SelectableText(answer),
               ),
             if (error.isNotEmpty)
-              Text(error, style: const TextStyle(color: Colors.red)),
+              Text(error, style: const TextStyle(color: ToolStyle.error)),
           ],
         ),
       ),

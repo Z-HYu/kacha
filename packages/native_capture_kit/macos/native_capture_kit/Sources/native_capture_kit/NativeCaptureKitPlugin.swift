@@ -391,6 +391,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
       }
       if request.saveToFile {
         let panel = NSSavePanel()
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "Kacha-\(Int(Date().timeIntervalSince1970)).png"
         frozenWindows.forEach { $0.orderOut(nil) }; window?.orderOut(nil)
@@ -441,6 +442,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     let size = NSSize(width: Double(rep.pixelsWide) / devicePixelRatio, height: Double(rep.pixelsHigh) / devicePixelRatio)
     let panel = NSPanel(contentRect: NSRect(origin: NSEvent.mouseLocation, size: size),
       styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: false)
+    CaptureToolStyle.apply(to: panel)
     panel.title = "Kacha · 贴图"
     panel.isReleasedWhenClosed = false
     panel.level = .floating
@@ -542,14 +544,15 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     panel.ignoresMouseEvents = true
     panel.isOpaque = false
     panel.backgroundColor = .clear
-    let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-    background.material = .hudWindow
-    background.state = .active
+    let background = NSView(frame: NSRect(origin: .zero, size: size))
+    background.appearance = NSAppearance(named: .darkAqua)
     background.wantsLayer = true
-    background.layer?.cornerRadius = 12
+    background.layer?.cornerRadius = CaptureToolStyle.radius
+    background.layer?.backgroundColor = CaptureToolStyle.surface.cgColor
     let label = NSTextField(wrappingLabelWithString: message)
     label.frame = NSRect(x: 18, y: 13, width: size.width - 36, height: 38)
     label.font = .systemFont(ofSize: 13)
+    label.textColor = CaptureToolStyle.text
     background.addSubview(label)
     panel.contentView = background
     noticePanel = panel

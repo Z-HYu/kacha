@@ -442,6 +442,47 @@ struct NativeCaptureKitPlugin::Impl {
           reinterpret_cast<CREATESTRUCT *>(lp)->lpCreateParams);
       SetWindowLongPtr(w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(i));
     }
+    if (msg == WM_ERASEBKGND) {
+      RECT bounds;
+      GetClientRect(w, &bounds);
+      auto dc = reinterpret_cast<HDC>(wp);
+      SetDCBrushColor(dc, RGB(32, 41, 35));
+      FillRect(dc, &bounds, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+      return 1;
+    }
+    if (msg == WM_CTLCOLORSTATIC) {
+      auto dc = reinterpret_cast<HDC>(wp);
+      SetTextColor(dc, RGB(255, 255, 255));
+      SetBkColor(dc, RGB(32, 41, 35));
+      SetDCBrushColor(dc, RGB(32, 41, 35));
+      return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+    }
+    if (msg == WM_DRAWITEM && (wp == 1 || wp == 2)) {
+      const auto *item = reinterpret_cast<DRAWITEMSTRUCT *>(lp);
+      const int saved = SaveDC(item->hDC);
+      SetDCBrushColor(item->hDC, RGB(32, 41, 35));
+      FillRect(item->hDC, &item->rcItem, reinterpret_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+      const bool pressed = (item->itemState & ODS_SELECTED) != 0;
+      SetDCBrushColor(item->hDC, wp == 1 ? RGB(39, 123, 98) : RGB(44, 58, 49));
+      SetDCPenColor(item->hDC, RGB(64, 80, 71));
+      SelectObject(item->hDC, GetStockObject(DC_BRUSH));
+      SelectObject(item->hDC, GetStockObject(DC_PEN));
+      RoundRect(item->hDC, item->rcItem.left, item->rcItem.top,
+                item->rcItem.right, item->rcItem.bottom, 13, 13);
+      SetBkMode(item->hDC, TRANSPARENT);
+      SetTextColor(item->hDC, (item->itemState & ODS_DISABLED) ? RGB(120, 134, 124) : RGB(255, 255, 255));
+      SelectObject(item->hDC, GetStockObject(DEFAULT_GUI_FONT));
+      RECT text = item->rcItem;
+      if (pressed) OffsetRect(&text, 1, 1);
+      DrawTextW(item->hDC, wp == 1 ? L"完成保存" : L"取消", -1, &text,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+      if (item->itemState & ODS_FOCUS) {
+        InflateRect(&text, -4, -4);
+        DrawFocusRect(item->hDC, &text);
+      }
+      RestoreDC(item->hDC, saved);
+      return TRUE;
+    }
     if (i && msg == WM_COMMAND && (LOWORD(wp) == 1 || LOWORD(wp) == 2)) {
       i->plugin->FinishLiveCapture(LOWORD(wp) == 2, [](auto) {});
       return 0;
@@ -456,7 +497,7 @@ struct NativeCaptureKitPlugin::Impl {
     auto green = std::make_shared<Pixels>();
     green->width = 1;
     green->height = 1;
-    green->bgra = {100, 210, 40, 255};
+    green->bgra = {183, 225, 138, 255};
     for (const RECT &r : std::vector<RECT>{
              {rect.left - 2, rect.top - 2, rect.right + 2, rect.top},
              {rect.left - 2, rect.bottom, rect.right + 2, rect.bottom + 2},
@@ -470,7 +511,7 @@ struct NativeCaptureKitPlugin::Impl {
     cls.lpfnWndProc = LiveProc;
     cls.hInstance = GetModuleHandle(nullptr);
     cls.lpszClassName = L"KachaLiveControl";
-    cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    cls.hbrBackground = nullptr;
     cls.hCursor = LoadCursor(nullptr, IDC_ARROW);
     RegisterClassW(&cls);
     MONITORINFO info{};
@@ -485,14 +526,16 @@ struct NativeCaptureKitPlugin::Impl {
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.lpszClassName,
         L"Kacha · 采集控制", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, 560,
         100, nullptr, nullptr, cls.hInstance, this);
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(control, 20, &dark, sizeof(dark));
     SetWindowDisplayAffinity(control, WDA_EXCLUDEFROMCAPTURE);
     live_label =
         CreateWindowW(L"STATIC", L"采集中", WS_CHILD | WS_VISIBLE, 10, 10, 330,
                       40, control, nullptr, cls.hInstance, nullptr);
-    CreateWindowW(L"BUTTON", L"完成保存", WS_CHILD | WS_VISIBLE, 350, 12, 100,
+    CreateWindowW(L"BUTTON", L"完成保存", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 350, 12, 100,
                   30, control, reinterpret_cast<HMENU>(1), cls.hInstance,
                   nullptr);
-    CreateWindowW(L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE, 460, 12, 70, 30,
+    CreateWindowW(L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 460, 12, 70, 30,
                   control, reinterpret_cast<HMENU>(2), cls.hInstance, nullptr);
     ShowWindow(control, SW_SHOWNOACTIVATE);
     live_windows.push_back(control);

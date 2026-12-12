@@ -5,6 +5,7 @@ import 'package:native_capture_kit/native_capture_kit.dart';
 import 'capture_editor.dart';
 import 'settings_page.dart';
 import 'ai_dialog.dart';
+import 'tool_theme.dart';
 
 const ink = Color(0xFF202726);
 const accent = Color(0xFF277B62);
@@ -204,7 +205,7 @@ class _KachaHomeState extends State<KachaHome>
       }
       if (!mounted) return;
       if (action == 'ai') {
-        await showDialog<void>(
+        await showToolDialog<void>(
           context: context,
           builder: (_) => AiDialog(api: api, path: path),
         );
@@ -212,7 +213,7 @@ class _KachaHomeState extends State<KachaHome>
         setState(() => busy = true);
         final text = await api.recognizeTextFromFile(path);
         if (!mounted) return;
-        await showDialog<void>(
+        await showToolDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('识别到的文字'),
@@ -365,15 +366,18 @@ class _KachaHomeState extends State<KachaHome>
         (d) => d.displayId == activeDisplay,
         orElse: () => current.displays.first,
       );
-      return CaptureEditor(
-        key: ValueKey(display.displayId),
-        api: api,
-        session: current,
-        display: display,
-        initialAction: captureAction,
-        caps: caps!,
-        onCancel: cancel,
-        onComplete: completed,
+      return Theme(
+        data: ToolStyle.theme(context),
+        child: CaptureEditor(
+          key: ValueKey(display.displayId),
+          api: api,
+          session: current,
+          display: display,
+          initialAction: captureAction,
+          caps: caps!,
+          onCancel: cancel,
+          onComplete: completed,
+        ),
       );
     }
     // While the native window is repurposed as an overlay, never flash the

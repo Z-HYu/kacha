@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'capture_regions.dart';
+import 'tool_theme.dart';
 import 'package:annotation_engine/annotation_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -99,7 +100,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
       return;
     }
     editingText = true;
-    final value = await showDialog<String>(
+    final value = await showToolDialog<String>(
       context: context,
       builder: (_) => const _TextAnnotationDialog(),
     );
@@ -131,7 +132,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
     var audio = false, mic = false, fps = 30;
     if (mode == 'mp4' || mode == 'mov') {
       editingText = true;
-      final ok = await showDialog<bool>(
+      final ok = await showToolDialog<bool>(
         context: context,
         builder: (context) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
@@ -193,7 +194,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
             exporting = false;
             editingText = true;
           });
-          await showDialog<void>(
+          await showToolDialog<void>(
             context: context,
             builder: (context) => AlertDialog(
               title: const Text('允许自动滚动'),
@@ -627,9 +628,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
                 bottom: crop == null ? 24 : null,
                 child: Center(
                   child: Material(
-                    color: const Color(0xFF202923),
+                    color: ToolStyle.surface,
                     elevation: 10,
-                    borderRadius: BorderRadius.circular(13),
+                    borderRadius: BorderRadius.circular(ToolStyle.radius),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 9,
@@ -722,7 +723,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                                       shape: BoxShape.circle,
                                       border: Border.all(
                                         color: color == c
-                                            ? const Color(0xFF80E3BA)
+                                            ? ToolStyle.accent
                                             : Colors.transparent,
                                         width: 3,
                                       ),
@@ -847,10 +848,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                 left: 24,
                 right: 24,
                 child: _pill(
-                  Text(
-                    error!,
-                    style: const TextStyle(color: Color(0xFFFFB5A4)),
-                  ),
+                  Text(error!, style: const TextStyle(color: ToolStyle.error)),
                 ),
               ),
           ],
@@ -868,7 +866,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
     tooltip: tooltip,
     onPressed: exporting ? null : action,
     icon: Icon(icon, size: 19),
-    color: selected ? const Color(0xFF8AE1B7) : Colors.white,
+    color: selected ? ToolStyle.accent : Colors.white,
     disabledColor: Colors.white24,
     style: selected
         ? IconButton.styleFrom(backgroundColor: Colors.white10)
@@ -877,8 +875,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
   Widget _pill(Widget child) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
-      color: const Color(0xED202923),
-      borderRadius: BorderRadius.circular(9),
+      color: ToolStyle.surface,
+      borderRadius: BorderRadius.circular(ToolStyle.radius),
     ),
     child: child,
   );
@@ -954,7 +952,7 @@ class _EditorPainter extends CustomPainter {
       canvas.drawRect(
         crop,
         Paint()
-          ..color = const Color(0xFF75D7AB)
+          ..color = ToolStyle.accent
           ..style = PaintingStyle.stroke
           ..strokeWidth = preview ? 2 : 1,
       );

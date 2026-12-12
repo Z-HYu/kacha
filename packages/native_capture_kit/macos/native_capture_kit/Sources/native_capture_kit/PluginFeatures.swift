@@ -161,7 +161,7 @@ extension NativeCaptureKitPlugin {
               CGRect(x: rect.minX - 2, y: rect.minY, width: 2, height: rect.height),
               CGRect(x: rect.maxX, y: rect.minY, width: 2, height: rect.height)] {
       let border = NSWindow(contentRect: r, styleMask: .borderless, backing: .buffered, defer: false)
-      border.isReleasedWhenClosed = false; border.backgroundColor = .systemGreen
+      border.isReleasedWhenClosed = false; border.backgroundColor = CaptureToolStyle.accent
       border.level = .floating; border.ignoresMouseEvents = true
       border.setAccessibilityElement(false)
       border.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -171,16 +171,19 @@ extension NativeCaptureKitPlugin {
     let panel = NSPanel(contentRect: CGRect(x: min(max(screen.visibleFrame.minX, rect.minX), screen.visibleFrame.maxX - w),
       y: max(screen.visibleFrame.minY, rect.minY - h - 8), width: w, height: h),
       styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+    CaptureToolStyle.apply(to: panel)
     panel.title = mode == "scroll" ? "Kacha · 长截图" : "Kacha · \(mode.uppercased()) 录制"
     panel.isReleasedWhenClosed = false; panel.level = .statusBar; panel.hidesOnDeactivate = false
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     let label = NSTextField(labelWithString: mode == "scroll" ? "正在准备自动滚动…" : "录制中")
-    label.frame = CGRect(x: 12, y: 22, width: 320, height: 22); label.font = .systemFont(ofSize: 12)
+    label.frame = CGRect(x: 12, y: 22, width: 320, height: 22); label.font = .systemFont(ofSize: 13); label.textColor = CaptureToolStyle.text
     panel.contentView?.addSubview(label); liveLabel = label
     let done = NSButton(title: "完成保存", target: self, action: #selector(saveLive))
+    CaptureToolStyle.apply(to: done, primary: true)
     done.isEnabled = false
     done.frame = CGRect(x: 334, y: 16, width: 100, height: 32); panel.contentView?.addSubview(done)
     let cancel = NSButton(title: "取消", target: self, action: #selector(cancelLive))
+    CaptureToolStyle.apply(to: cancel)
     cancel.isEnabled = false
     cancel.frame = CGRect(x: 438, y: 16, width: 66, height: 32); panel.contentView?.addSubview(cancel)
     if mode == "scroll" {
@@ -188,6 +191,7 @@ extension NativeCaptureKitPlugin {
       preview.imageScaling = .scaleProportionallyUpOrDown
       panel.contentView?.addSubview(preview); livePreview = preview
       let hint = NSTextField(wrappingLabelWithString: "正在自动滚动并拼接\n到达底部自动结束；随时可完成保存或取消。\n切换应用时停止。最多 30,000 像素高。")
+      hint.textColor = CaptureToolStyle.secondary; hint.font = .systemFont(ofSize: 13)
       hint.frame = CGRect(x: 154, y: 68, width: 380, height: 104); panel.contentView?.addSubview(hint)
     }
     panel.makeKeyAndOrderFront(nil); liveWindows.append(panel)
@@ -222,7 +226,8 @@ extension NativeCaptureKitPlugin {
           events.onLiveCaptureCompleted(path: "", mode: live.mode) { _ in }
           completion(.success(nil)); return
         }
-        let panel = NSSavePanel(); panel.allowedContentTypes = [UTType(filenameExtension: url.pathExtension) ?? .data]
+        let panel = NSSavePanel(); panel.appearance = NSAppearance(named: .darkAqua)
+        panel.allowedContentTypes = [UTType(filenameExtension: url.pathExtension) ?? .data]
         if let automaticReason { panel.message = automaticReason }
         panel.nameFieldStringValue = "Kacha-\(Int(Date().timeIntervalSince1970)).\(url.pathExtension)"
         panel.begin { [weak self] response in
