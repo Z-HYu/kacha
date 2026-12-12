@@ -515,6 +515,10 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   @objc private func triggerCapture() {
     guard !capturing, sessionId == nil, liveCapture == nil else { return }
     hotkeyLogger.notice("Capture shortcut received")
+    guard !permissionReviewRequired, CGPreflightScreenCaptureAccess() else {
+      showCaptureNotice("尚未授权屏幕录制，请从菜单栏打开 Kacha 完成授权。")
+      return
+    }
     events.onGlobalHotkeyTriggered { [weak self] result in
       if case .failure = result {
         self?.showCaptureNotice("截图暂不可用，请从菜单栏重新打开 Kacha 后重试。")
