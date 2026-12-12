@@ -28,6 +28,8 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   private var sessionId: String?
   private var activeDisplayId = ""
   private var capturing = false
+  private var requestedScreenPermission = false
+  private var permissionReviewRequired = false
   private var selectionLocked = false
   private var frozenWindows: [NSWindow] = []
   private var pins: [NSWindow] = []
@@ -72,9 +74,16 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     CaptureCapabilities(screenshot: true, ocr: true, pin: true, captureShortcut: shortcutLabel)
   }
   func checkScreenCapturePermission() throws -> CapturePermission {
-    CGPreflightScreenCaptureAccess() ? .granted : .notDetermined
+    !permissionReviewRequired && CGPreflightScreenCaptureAccess() ? .granted : .notDetermined
   }
   func openScreenCaptureSettings() throws {
+    permissionReviewRequired = false
+    // Only this explicit UI action may request access. Hotkeys and capture
+    // attempts must never create a permission-prompt loop.
+    if !CGPreflightScreenCaptureAccess() && !requestedScreenPermission {
+      requestedScreenPermission = true
+      _ = CGRequestScreenCaptureAccess()
+    }
     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
   }
 
@@ -82,12 +91,17 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     guard !capturing, sessionId == nil else {
       completion(.failure(failure("busy", "已有截图正在进行。"))); return
     }
+    guard !permissionReviewRequired, CGPreflightScreenCaptureAccess() else {
+      showMain()
+      completion(.failure(failure("permission-required", "尚未获得屏幕录制权限，请点击“开启屏幕录制权限”。如已开启，请退出并重新打开当前应用。")))
+      return
+    }
     capturing = true
     window?.orderOut(nil)
     Task { @MainActor in
       do {
-        // The system owns the permission prompt. Refusal is a recoverable result;
-        // no overlay is shown until every display has been captured successfully.
+        // macOS can still revoke access or request periodic review after preflight.
+        // No overlay is shown until every display has been captured successfully.
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let screens = NSScreen.screens
@@ -127,6 +141,12 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
         completion(.success(CaptureSession(sessionId: id, activeDisplayId: activeDisplayId,
           displays: frames.values.map(\.descriptor).sorted { $0.displayId < $1.displayId })))
       } catch {
+        let nativeError = error as NSError
+        if nativeError.domain == SCStreamErrorDomain && nativeError.code == SCStreamError.Code.userDeclined.rawValue {
+          // Preflight can remain true after a periodic-review refusal. Require
+          // an explicit permission action before another attempt in this process.
+          permissionReviewRequired = true
+        }
         capturing = false
         cleanup()
         completion(.failure(failure("capture-denied", "截图未完成。请允许屏幕录制权限后重试。\n\(error.localizedDescription)")))
@@ -356,6 +376,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   }
   @objc private func triggerCapture() {
     guard !capturing, sessionId == nil else { return }
+    if permissionReviewRequired || !CGPreflightScreenCaptureAccess() { showMain() }
     events.onGlobalHotkeyTriggered { _ in }
   }
   @objc private func showMain() { window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }

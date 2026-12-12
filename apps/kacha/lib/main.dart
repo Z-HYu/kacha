@@ -48,7 +48,9 @@ class KachaHome extends StatefulWidget {
   State<KachaHome> createState() => _KachaHomeState();
 }
 
-class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
+class _KachaHomeState extends State<KachaHome>
+    with WidgetsBindingObserver
+    implements CaptureFlutterApi {
   final api = CaptureHostApi();
   CaptureCapabilities? caps;
   CaptureSession? session;
@@ -63,6 +65,7 @@ class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
   void initState() {
     super.initState();
     CaptureFlutterApi.setUp(this);
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
@@ -81,6 +84,40 @@ class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && session == null) {
+      _refreshPermission();
+    }
+  }
+
+  Future<void> _refreshPermission() async {
+    try {
+      final status = await api.checkScreenCapturePermission();
+      if (!mounted) return;
+      setState(() {
+        final granted = status == CapturePermission.granted;
+        if (granted && permissionGranted == false) error = null;
+        permissionGranted = granted;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = readableError(e));
+    }
+  }
+
+  Future<void> _openPermissionSettings() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await api.openScreenCaptureSettings();
+      await _refreshPermission();
+    } catch (e) {
+      if (mounted) setState(() => error = readableError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> start([String action = 'copy']) async {
     if (busy || session != null || caps?.screenshot != true) return;
     setState(() {
@@ -89,6 +126,16 @@ class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
       captureAction = action;
     });
     try {
+      // Preflight is silent. Only the explicit permission button may prompt.
+      final permission = await api.checkScreenCapturePermission();
+      if (!mounted) return;
+      if (permission != CapturePermission.granted) {
+        setState(() {
+          permissionGranted = false;
+          error = '尚未获得屏幕录制权限。请点击“开启屏幕录制权限”；如已开启，请退出并重新打开当前应用。';
+        });
+        return;
+      }
       final result = await api.startCaptureSession();
       if (mounted) {
         setState(() {
@@ -98,7 +145,15 @@ class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => error = readableError(e));
+      if (mounted) {
+        setState(() {
+          error = readableError(e);
+          if (e is PlatformException &&
+              (e.code == 'capture-denied' || e.code == 'permission-required')) {
+            permissionGranted = false;
+          }
+        });
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -210,6 +265,7 @@ class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
   @override
   void dispose() {
     CaptureFlutterApi.setUp(null);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -467,34 +523,30 @@ class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
                                 ),
                               ),
                             ),
-                            if (Platform.isMacOS)
-                              TextButton(
-                                onPressed: () async {
-                                  try {
-                                    await api.openScreenCaptureSettings();
-                                  } catch (e) {
-                                    if (mounted) {
-                                      setState(() => error = readableError(e));
-                                    }
-                                  }
-                                },
-                                child: const Text('前往授权'),
-                              ),
                           ],
                         ),
                       ),
                     ),
-                  if (permissionGranted == false &&
-                      Platform.isMacOS &&
-                      error == null)
+                  if (permissionGranted == false && caps?.screenshot == true)
                     Padding(
                       padding: const EdgeInsets.only(top: 14),
-                      child: Text(
-                        '首次截图时，系统会请求屏幕录制权限。',
-                        style: TextStyle(
-                          color: Colors.grey.shade600,
-                          fontSize: 12,
-                        ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '截屏需要屏幕录制权限。授权后，请按系统提示退出并重开本应用。',
+                              style: TextStyle(
+                                color: Colors.grey.shade600,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          TextButton(
+                            onPressed: busy ? null : _openPermissionSettings,
+                            child: const Text('开启屏幕录制权限'),
+                          ),
+                        ],
                       ),
                     ),
                   const SizedBox(height: 26),
