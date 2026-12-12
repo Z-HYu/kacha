@@ -45,8 +45,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
   List<Offset> draft = [];
   Color color = const Color(0xFFFF665C);
   bool exporting = false, sampling = false, editingText = false;
+  late String selectedAction;
   bool get liveSelection =>
-      ['scroll', 'mp4', 'mov', 'gif'].contains(widget.initialAction);
+      ['scroll', 'mp4', 'mov', 'gif'].contains(selectedAction);
   Rect? transformStart;
   Offset? transformOrigin;
   int? resizeCorner;
@@ -115,6 +116,14 @@ class _CaptureEditorState extends State<CaptureEditor> {
       );
     }
     focus.requestFocus();
+  }
+
+  void chooseLiveMode(String mode) {
+    if (selection == null) {
+      setState(() => selectedAction = mode);
+    } else {
+      startLive(mode);
+    }
   }
 
   Future<void> startLive(String mode) async {
@@ -233,6 +242,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
   @override
   void initState() {
     super.initState();
+    selectedAction = widget.initialAction;
     history.addListener(_refresh);
     focus.requestFocus();
     regions = widget.display.regions ?? [];
@@ -511,9 +521,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
       if (selection == null) {
         confirmCandidate();
       } else {
-        ['scroll', 'mp4', 'mov', 'gif'].contains(widget.initialAction)
-            ? startLive(widget.initialAction)
-            : export(widget.initialAction);
+        ['scroll', 'mp4', 'mov', 'gif'].contains(selectedAction)
+            ? startLive(selectedAction)
+            : export(selectedAction);
       }
     } else if (ctrl && e.logicalKey == LogicalKeyboardKey.keyZ) {
       HardwareKeyboard.instance.isShiftPressed
@@ -593,24 +603,6 @@ class _CaptureEditorState extends State<CaptureEditor> {
                 ),
               ),
             ),
-            if (crop == null)
-              Positioned(
-                top: 42,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  child: Center(
-                    child: _pill(
-                      Text(
-                        preview == null
-                            ? '${detecting ? '正在识别区块 · ' : ''}悬停自动选区 · 点击确认 · 拖动自由框选 · Esc 取消'
-                            : '${regionLabel(preview)} · ${candidateIndex + 1}/${candidates.length} · 点击确认 · Tab 切换区块 · 拖动自由框选',
-                        style: TextStyle(color: Colors.white, fontSize: 13),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             if (crop != null)
               Positioned(
                 left: crop.left.clamp(8, math.max(8, bounds.width - 180)),
@@ -622,14 +614,17 @@ class _CaptureEditorState extends State<CaptureEditor> {
                   ),
                 ),
               ),
-            if (crop != null && origin == null)
+            if (origin == null)
               Positioned(
                 left: 12,
                 right: 12,
-                top: (crop.bottom + 12).clamp(
-                  12,
-                  math.max(12, bounds.height - 120),
-                ),
+                top: crop == null
+                    ? null
+                    : (crop.bottom + 12).clamp(
+                        12,
+                        math.max(12, bounds.height - 120),
+                      ),
+                bottom: crop == null ? 24 : null,
                 child: Center(
                   child: Material(
                     color: const Color(0xFF202923),
@@ -644,6 +639,33 @@ class _CaptureEditorState extends State<CaptureEditor> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 2,
                         children: [
+                          if (widget.caps.liveCapture == true &&
+                              widget.display.displayId != 'image') ...[
+                            button(
+                              Icons.crop_free,
+                              '区域截图',
+                              () => setState(() => selectedAction = 'copy'),
+                              selected: !liveSelection,
+                            ),
+                            button(
+                              Icons.unfold_more,
+                              '长截图',
+                              () => chooseLiveMode('scroll'),
+                              selected: selectedAction == 'scroll',
+                            ),
+                            button(
+                              Icons.videocam_outlined,
+                              '录屏',
+                              () => chooseLiveMode('mp4'),
+                              selected: selectedAction == 'mp4',
+                            ),
+                            button(
+                              Icons.gif_box_outlined,
+                              'GIF',
+                              () => chooseLiveMode('gif'),
+                              selected: selectedAction == 'gif',
+                            ),
+                          ],
                           if (!liveSelection) ...[
                             button(
                               Icons.crop_square,
@@ -718,24 +740,6 @@ class _CaptureEditorState extends State<CaptureEditor> {
                               '重做 ⌘⇧Z',
                               history.canRedo ? history.redo : null,
                             ),
-                            if (widget.caps.liveCapture == true &&
-                                widget.display.displayId != 'image') ...[
-                              button(
-                                Icons.unfold_more,
-                                '长截图',
-                                () => startLive('scroll'),
-                              ),
-                              button(
-                                Icons.videocam_outlined,
-                                '录屏',
-                                () => startLive('mp4'),
-                              ),
-                              button(
-                                Icons.gif_box_outlined,
-                                'GIF',
-                                () => startLive('gif'),
-                              ),
-                            ],
                           ],
                           button(Icons.restart_alt, '重新框选', reset),
                           if (liveSelection)
@@ -748,24 +752,24 @@ class _CaptureEditorState extends State<CaptureEditor> {
                             button(
                               Icons.text_fields,
                               '提取文字',
-                              () => export('ocr'),
+                              crop == null ? null : () => export('ocr'),
                             ),
                           if (!liveSelection && widget.caps.pin)
                             button(
                               Icons.push_pin_outlined,
                               '贴图',
-                              () => export('pin'),
+                              crop == null ? null : () => export('pin'),
                             ),
                           if (!liveSelection)
                             button(
                               Icons.download_outlined,
                               '保存 PNG ⌘S',
-                              () => export('save'),
+                              crop == null ? null : () => export('save'),
                             ),
                           button(Icons.close, '取消 Esc', widget.onCancel),
                           const SizedBox(width: 5),
                           FilledButton.icon(
-                            onPressed: exporting
+                            onPressed: exporting || crop == null
                                 ? null
                                 : () =>
                                       [
@@ -773,9 +777,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
                                         'mp4',
                                         'mov',
                                         'gif',
-                                      ].contains(widget.initialAction)
-                                      ? startLive(widget.initialAction)
-                                      : export(widget.initialAction),
+                                      ].contains(selectedAction)
+                                      ? startLive(selectedAction)
+                                      : export(selectedAction),
                             style: FilledButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
@@ -791,7 +795,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                                     ),
                                   )
                                 : const Icon(Icons.check, size: 17),
-                            label: Text(switch (widget.initialAction) {
+                            label: Text(switch (selectedAction) {
                               'scroll' => '开始自动长截图',
                               'mp4' || 'mov' || 'gif' => '开始录制',
                               'ocr' => '提取文字',
