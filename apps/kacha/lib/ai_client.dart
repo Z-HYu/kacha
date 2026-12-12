@@ -23,10 +23,12 @@ class AiClient {
         endpoint.userInfo.isNotEmpty) {
       throw const FormatException('仅支持 HTTPS AI 接口。');
     }
-    if (key.trim().isEmpty || model.trim().isEmpty)
+    if (key.trim().isEmpty || model.trim().isEmpty) {
       throw const FormatException('请先在设置中填写 API Key 和模型名称。');
-    if (text.length > 24000 || prompt.length > 4000)
+    }
+    if (text.length > 24000 || prompt.length > 4000) {
       throw const FormatException('文字过长，请缩小截图范围。');
+    }
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 20);
     _client = client;
@@ -36,8 +38,9 @@ class AiClient {
       ];
       if (imagePath != null) {
         final file = File(imagePath);
-        if (await file.length() > 4 * 1024 * 1024)
+        if (await file.length() > 4 * 1024 * 1024) {
           throw const FormatException('图片超过 4 MB，请缩小选区，或仅发送文字。');
+        }
         content.add({
           'type': 'image_url',
           'image_url': {
@@ -69,10 +72,11 @@ class AiClient {
       final response = await request.close().timeout(
         const Duration(seconds: 45),
       );
-      if (response.statusCode != 200)
+      if (response.statusCode != 200) {
         throw HttpException(
           'AI 请求失败（HTTP ${response.statusCode}）。请检查地址、模型和密钥。',
         );
+      }
       var total = 0;
       await for (final line
           in response
@@ -80,15 +84,17 @@ class AiClient {
               .transform(utf8.decoder)
               .transform(const LineSplitter())) {
         total += line.length;
-        if (total > 2 * 1024 * 1024)
+        if (total > 2 * 1024 * 1024) {
           throw const FormatException('AI 响应超过大小限制。');
+        }
         if (!line.startsWith('data:')) continue;
         final data = line.substring(5).trim();
         if (data == '[DONE]') break;
         if (data.isEmpty) continue;
         final json = jsonDecode(data) as Map<String, dynamic>;
-        if (json.containsKey('error'))
+        if (json.containsKey('error')) {
           throw const FormatException('AI 服务返回错误，请检查服务配置。');
+        }
         final choices = json['choices'] as List?;
         if (choices != null && choices.isNotEmpty) {
           final value = choices.first['delta']?['content'];

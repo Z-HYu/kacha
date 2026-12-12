@@ -20,6 +20,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
   private var lastFrame = CMTime.invalid
   private var processingError: Error?
   private var stopping = false
+  private var started = false
   var progress: ((Int, Double, String) -> Void)?
   var interrupted: ((String) -> Void)?
 
@@ -72,6 +73,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
     }
     began = Date()
     try await capture.startCapture()
+    started = true
   }
   func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
     guard type == .screen, sampleBuffer.isValid, processingError == nil else { return }
@@ -106,12 +108,19 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
     stopping = true
     do {
       try await stream?.stopCapture()
-      if recording != nil {
+      if recording != nil && started {
         try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
           DispatchQueue.main.async { [self] in
             if let recordingError { waiter.resume(throwing: recordingError) }
             else if recordingFinished { waiter.resume() }
-            else { finishWaiter = waiter }
+            else {
+              finishWaiter = waiter
+              DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+                guard let self, let pending = self.finishWaiter else { return }
+                self.finishWaiter = nil
+                pending.resume(throwing: ScrollStitcher.StitchError.message("录制文件结束超时，请重新录制。"))
+              }
+            }
           }
         }
       } else {

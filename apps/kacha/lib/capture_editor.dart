@@ -77,8 +77,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
         widget.display.displayId,
         redactions,
       );
-      if (mounted && revision == previewRevision)
+      if (mounted && revision == previewRevision) {
         setState(() => redactedTexture = texture);
+      }
     } catch (_) {
       if (mounted) setState(() => error = '隐私滤镜预览失败，请撤销后重试。');
     }
@@ -89,8 +90,11 @@ class _CaptureEditorState extends State<CaptureEditor> {
       confirmCandidate(point);
       return;
     }
-    if (tool != AnnotationTool.text || exporting || !selection!.contains(point))
+    if (tool != AnnotationTool.text ||
+        exporting ||
+        !selection!.contains(point)) {
       return;
+    }
     editingText = true;
     final controller = TextEditingController();
     final value = await showDialog<String>(
@@ -193,11 +197,12 @@ class _CaptureEditorState extends State<CaptureEditor> {
         ),
       );
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           error = e.toString();
           exporting = false;
         });
+      }
     }
   }
 
@@ -360,8 +365,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
           bounds,
           widget.display.devicePixelRatio,
         );
-        if (selection!.width < 2 || selection!.height < 2)
+        if (selection!.width < 2 || selection!.height < 2) {
           selection = transformStart;
+        }
         transformStart = null;
         transformOrigin = null;
         resizeCorner = null;
@@ -462,8 +468,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
   }
 
   KeyEventResult key(KeyEvent e) {
-    if (e is! KeyDownEvent || exporting || editingText)
+    if (e is! KeyDownEvent || exporting || editingText) {
       return KeyEventResult.ignored;
+    }
     final ctrl =
         HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isControlPressed;

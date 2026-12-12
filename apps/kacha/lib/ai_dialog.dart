@@ -31,11 +31,12 @@ class _AiDialogState extends State<AiDialog> {
       final p =
           jsonDecode(await widget.api.getPreferences()) as Map<String, dynamic>;
       final text = await widget.api.recognizeTextFromFile(widget.path);
-      if (mounted)
+      if (mounted) {
         setState(() {
           prefs = p;
           source.text = text;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -70,8 +71,9 @@ class _AiDialogState extends State<AiDialog> {
         if (!mounted || id != generation) break;
         setState(() => answer += text);
       }
-      if (mounted && id == generation && answer.isEmpty)
+      if (mounted && id == generation && answer.isEmpty) {
         setState(() => error = '服务没有返回文字，请检查模型与接口是否支持流式响应。');
+      }
     } catch (e) {
       if (mounted && id == generation) setState(() => error = e.toString());
     } finally {

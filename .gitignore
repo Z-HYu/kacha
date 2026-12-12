@@ -16,3 +16,5 @@ build/
 *.p12
 *.mobileprovision
 .idea/
+
+dist/

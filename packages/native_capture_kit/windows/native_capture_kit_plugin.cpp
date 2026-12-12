@@ -1,5 +1,6 @@
 #include "native_capture_kit_plugin.h"
 #include "windows_support.h"
+#include "windows_live.h"
 #include <flutter/texture_registrar.h>
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -47,6 +48,7 @@ struct NativeCaptureKitPlugin::Impl {
   std::map<std::string,std::unique_ptr<Frame>> frames;std::string session,active;
   std::vector<HWND> backgrounds,pins;bool locked=false,restore=false,overlay=false;
   int delegate=-1;ULONG_PTR gdiplus=0;NOTIFYICONDATAW tray{};std::string shortcut="";int hotkey_id=0;
+  std::shared_ptr<WindowsLive> live;std::string live_mode;bool finishing_live=false;std::vector<HWND> live_windows;HWND live_label=nullptr;std::chrono::steady_clock::time_point last_progress{};
   JsonObject preferences;std::vector<std::thread> workers;std::shared_ptr<std::atomic_bool> alive=std::make_shared<std::atomic_bool>(true);
   explicit Impl(flutter::PluginRegistrarWindows* r,NativeCaptureKitPlugin* p):registrar(r),plugin(p),events(r->messenger()) {
     hwnd=GetAncestor(r->GetView()->GetNativeWindow(),GA_ROOT);
@@ -57,7 +59,7 @@ struct NativeCaptureKitPlugin::Impl {
     tray.hIcon=LoadIcon(nullptr,IDI_APPLICATION);wcscpy_s(tray.szTip,L"Kacha · 咔嚓");Shell_NotifyIconW(NIM_ADD,&tray);
     try{Shortcut(winrt::to_string(preferences.GetNamedString(L"shortcut",L"cmdShiftA")));}catch(...){try{Shortcut("ctrlAltA");}catch(...){}}
   }
-  ~Impl(){*alive=false;for(auto& w:workers)if(w.joinable())w.join();Cleanup();for(auto pin:pins)if(IsWindow(pin))DestroyWindow(pin);
+  ~Impl(){*alive=false;if(live){try{live->Finish(true);}catch(...){}}for(auto w:live_windows)if(IsWindow(w))DestroyWindow(w);for(auto& w:workers)if(w.joinable())w.join();Cleanup();for(auto pin:pins)if(IsWindow(pin))DestroyWindow(pin);
     if(hotkey_id)UnregisterHotKey(hwnd,hotkey_id);Shell_NotifyIconW(NIM_DELETE,&tray);registrar->UnregisterTopLevelWindowProcDelegate(delegate);Gdiplus::GdiplusShutdown(gdiplus);}
   void Dispatch(std::function<void()> callback){auto* cb=new std::function<void()>(std::move(callback));if(!PostMessage(hwnd,kDispatch,0,reinterpret_cast<LPARAM>(cb)))delete cb;}
   void Notice(const std::wstring& text){tray.uFlags=NIF_INFO;wcsncpy_s(tray.szInfo,text.c_str(),_TRUNCATE);wcscpy_s(tray.szInfoTitle,L"Kacha");tray.dwInfoFlags=NIIF_INFO;Shell_NotifyIconW(NIM_MODIFY,&tray);}
@@ -68,11 +70,11 @@ struct NativeCaptureKitPlugin::Impl {
   }
   std::optional<LRESULT> Message(UINT msg,WPARAM wp,LPARAM lp){
     if(msg==kDispatch){std::unique_ptr<std::function<void()>> cb(reinterpret_cast<std::function<void()>*>(lp));(*cb)();return 0;}
-    if(msg==WM_HOTKEY&&static_cast<int>(wp)==hotkey_id){if(session.empty())events.OnGlobalHotkeyTriggered(Success,Ignore);return 0;}
+    if(msg==WM_HOTKEY&&static_cast<int>(wp)==hotkey_id){if(session.empty()&&!live)events.OnGlobalHotkeyTriggered(Success,Ignore);return 0;}
     if(msg==WM_CLOSE){if(!session.empty()){Cleanup();events.OnCaptureInterrupted("截图已取消",Success,Ignore);}ShowWindow(hwnd,SW_HIDE);return 0;}
     if(msg==WM_DISPLAYCHANGE&&!session.empty()){Cleanup();events.OnCaptureInterrupted("显示器配置已改变，请重新截图。",Success,Ignore);return 0;}
     if(msg==WM_TIMER&&wp==kTimer&&!locked){POINT pt;GetCursorPos(&pt);for(const auto& pair:frames){const auto& f=*pair.second;if(f.id!=active&&PtInRect(&f.rect,pt)){active=f.id;Move();events.OnActiveDisplayChanged(active,Success,Ignore);break;}}return 0;}
-    if(msg==kTray&&(lp==WM_RBUTTONUP||lp==WM_LBUTTONUP)){HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,1,L"截取屏幕");AppendMenuW(menu,MF_STRING,2,L"打开 Kacha");AppendMenuW(menu,MF_STRING,3,L"退出 Kacha");POINT pt;GetCursorPos(&pt);SetForegroundWindow(hwnd);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,hwnd,nullptr);DestroyMenu(menu);if(choice==1&&session.empty())events.OnGlobalHotkeyTriggered(Success,Ignore);if(choice==2){ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);}if(choice==3)PostQuitMessage(0);return 0;}
+    if(msg==kTray&&(lp==WM_RBUTTONUP||lp==WM_LBUTTONUP)){HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,1,L"截取屏幕");AppendMenuW(menu,MF_STRING,2,L"打开 Kacha");AppendMenuW(menu,MF_STRING,3,L"退出 Kacha");POINT pt;GetCursorPos(&pt);SetForegroundWindow(hwnd);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,hwnd,nullptr);DestroyMenu(menu);if(choice==1&&session.empty()&&!live)events.OnGlobalHotkeyTriggered(Success,Ignore);if(choice==2){ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);}if(choice==3)PostQuitMessage(0);return 0;}
     return std::nullopt;
   }
   static LRESULT CALLBACK VisualProc(HWND window,UINT msg,WPARAM wp,LPARAM lp){auto* v=reinterpret_cast<Visual*>(GetWindowLongPtr(window,GWLP_USERDATA));
@@ -89,6 +91,19 @@ struct NativeCaptureKitPlugin::Impl {
       rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,cls.hInstance,visual);
     if(!window){delete visual;throw std::runtime_error("Cannot create capture window");}ShowWindow(window,SW_SHOWNOACTIVATE);return window;
   }
+  static LRESULT CALLBACK LiveProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){auto* i=reinterpret_cast<Impl*>(GetWindowLongPtr(w,GWLP_USERDATA));
+    if(msg==WM_NCCREATE){i=static_cast<Impl*>(reinterpret_cast<CREATESTRUCT*>(lp)->lpCreateParams);SetWindowLongPtr(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(i));}
+    if(i&&msg==WM_COMMAND&&(LOWORD(wp)==1||LOWORD(wp)==2)){i->plugin->FinishLiveCapture(LOWORD(wp)==2,[](auto){});return 0;}
+    if(i&&msg==WM_CLOSE){i->plugin->FinishLiveCapture(true,[](auto){});return 0;}return DefWindowProc(w,msg,wp,lp);}
+  void LiveControls(const RECT& rect){auto green=std::make_shared<Pixels>();green->width=1;green->height=1;green->bgra={100,210,40,255};
+    for(const RECT& r:std::vector<RECT>{{rect.left-2,rect.top-2,rect.right+2,rect.top},{rect.left-2,rect.bottom,rect.right+2,rect.bottom+2},{rect.left-2,rect.top,rect.left,rect.bottom},{rect.right,rect.top,rect.right+2,rect.bottom}}){auto w=VisualWindow(green,r,false);SetWindowDisplayAffinity(w,WDA_EXCLUDEFROMCAPTURE);live_windows.push_back(w);}
+    WNDCLASSW cls{};cls.lpfnWndProc=LiveProc;cls.hInstance=GetModuleHandle(nullptr);cls.lpszClassName=L"KachaLiveControl";cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);cls.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&cls);
+    MONITORINFO info{};info.cbSize=sizeof(info);GetMonitorInfo(MonitorFromRect(&rect,MONITOR_DEFAULTTONEAREST),&info);int x=std::clamp(static_cast<int>(rect.left),static_cast<int>(info.rcWork.left),static_cast<int>(info.rcWork.right)-560),y=std::min(static_cast<int>(rect.bottom)+8,static_cast<int>(info.rcWork.bottom)-100);
+    HWND control=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW,cls.lpszClassName,L"Kacha · 采集控制",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,x,y,560,100,nullptr,nullptr,cls.hInstance,this);
+    SetWindowDisplayAffinity(control,WDA_EXCLUDEFROMCAPTURE);live_label=CreateWindowW(L"STATIC",L"采集中",WS_CHILD|WS_VISIBLE,10,10,330,40,control,nullptr,cls.hInstance,nullptr);
+    CreateWindowW(L"BUTTON",L"完成保存",WS_CHILD|WS_VISIBLE,350,12,100,30,control,reinterpret_cast<HMENU>(1),cls.hInstance,nullptr);
+    CreateWindowW(L"BUTTON",L"取消",WS_CHILD|WS_VISIBLE,460,12,70,30,control,reinterpret_cast<HMENU>(2),cls.hInstance,nullptr);ShowWindow(control,SW_SHOWNOACTIVATE);live_windows.push_back(control);}
+  void CloseLiveControls(){for(auto w:live_windows)if(IsWindow(w))DestroyWindow(w);live_windows.clear();live_label=nullptr;}
   void Register(Frame& f){f.rgba=Rgba(*f.pixels);f.buffer.buffer=f.rgba.data();f.buffer.width=f.pixels->width;f.buffer.height=f.pixels->height;
     f.texture=std::make_unique<flutter::TextureVariant>(flutter::PixelBufferTexture([&f](size_t,size_t){return &f.buffer;}));f.texture_id=registrar->texture_registrar()->RegisterTexture(f.texture.get());registrar->texture_registrar()->MarkTextureFrameAvailable(f.texture_id);}
   kacha::DisplaySnapshot Describe(const Frame& f){kacha::DisplaySnapshot d(f.id,f.texture_id,f.rect.left/f.scale,f.rect.top/f.scale,f.pixels->width/f.scale,f.pixels->height/f.scale,f.scale);d.set_regions(f.regions);return d;}
@@ -103,7 +118,7 @@ struct NativeCaptureKitPlugin::Impl {
 void NativeCaptureKitPlugin::RegisterWithRegistrar(flutter::PluginRegistrarWindows* r){auto plugin=std::make_unique<NativeCaptureKitPlugin>(r);kacha::CaptureHostApi::SetUp(r->messenger(),plugin.get());r->AddPlugin(std::move(plugin));}
 NativeCaptureKitPlugin::NativeCaptureKitPlugin(flutter::PluginRegistrarWindows* r):impl_(std::make_unique<Impl>(r,this)){}
 NativeCaptureKitPlugin::~NativeCaptureKitPlugin(){kacha::CaptureHostApi::SetUp(impl_->registrar->messenger(),nullptr);}
-kacha::ErrorOr<kacha::CaptureCapabilities> NativeCaptureKitPlugin::Capabilities(){kacha::CaptureCapabilities caps(true,true,true);caps.set_capture_shortcut(impl_->shortcut);caps.set_settings(true);caps.set_live_capture(false);return caps;}
+kacha::ErrorOr<kacha::CaptureCapabilities> NativeCaptureKitPlugin::Capabilities(){kacha::CaptureCapabilities caps(true,true,true);caps.set_capture_shortcut(impl_->shortcut);caps.set_settings(true);caps.set_live_capture(true);return caps;}
 kacha::ErrorOr<kacha::CapturePermission> NativeCaptureKitPlugin::CheckScreenCapturePermission(){return kacha::CapturePermission::kGranted;}
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::OpenScreenCaptureSettings(){return std::nullopt;}
 void NativeCaptureKitPlugin::StartCaptureSession(bool from_hotkey,std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result){
@@ -137,6 +152,14 @@ kacha::ErrorOr<std::string> NativeCaptureKitPlugin::GetAiKey(){PCREDENTIALW cred
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::SetAiKey(const std::string& key){if(key.empty()){if(!CredDeleteW(L"Kacha-AI",CRED_TYPE_GENERIC,0)&&GetLastError()!=ERROR_NOT_FOUND)return kacha::FlutterError("credentials","无法删除 API Key。");return std::nullopt;}CREDENTIALW c{};c.Type=CRED_TYPE_GENERIC;c.TargetName=const_cast<wchar_t*>(L"Kacha-AI");c.CredentialBlobSize=static_cast<DWORD>(key.size());c.CredentialBlob=reinterpret_cast<BYTE*>(const_cast<char*>(key.data()));c.Persist=CRED_PERSIST_LOCAL_MACHINE;c.UserName=const_cast<wchar_t*>(L"api-key");if(!CredWriteW(&c,0))return kacha::FlutterError("credentials","API Key 保存失败。");return std::nullopt;}
 void NativeCaptureKitPlugin::EditImage(const std::string& path,std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result){try{auto& i=*impl_;if(!i.session.empty())throw std::runtime_error("已有截图正在进行。");auto f=std::make_unique<Impl::Frame>();f->id="image";f->pixels=std::make_shared<Pixels>(LoadImageFile(Wide(path)));i.restore=true;i.previous=GetForegroundWindow();GetWindowRect(i.hwnd,&i.old_rect);i.old_style=GetWindowLongPtr(i.hwnd,GWL_STYLE);i.old_ex=GetWindowLongPtr(i.hwnd,GWL_EXSTYLE);i.overlay=true;MONITORINFO info{};info.cbSize=sizeof(info);f->monitor=MonitorFromWindow(i.hwnd,MONITOR_DEFAULTTONEAREST);GetMonitorInfo(f->monitor,&info);UINT x=96,y=96;GetDpiForMonitor(f->monitor,MDT_EFFECTIVE_DPI,&x,&y);f->scale=std::max({x/96.0,static_cast<double>(f->pixels->width)/(info.rcWork.right-info.rcWork.left),static_cast<double>(f->pixels->height)/(info.rcWork.bottom-info.rcWork.top)});f->rect={info.rcWork.left,info.rcWork.top,info.rcWork.left+static_cast<LONG>(f->pixels->width/f->scale*x/96),info.rcWork.top+static_cast<LONG>(f->pixels->height/f->scale*y/96)};i.Register(*f);EncodableList list{EncodableValue(CustomEncodableValue(i.Describe(*f)))};i.frames[f->id]=std::move(f);i.session=NewId();i.active="image";i.locked=true;SetWindowLongPtr(i.hwnd,GWL_STYLE,WS_POPUP|WS_VISIBLE);i.Move();SetForegroundWindow(i.hwnd);result(kacha::CaptureSession(i.session,i.active,list));}catch(const std::exception& e){impl_->Cleanup();result(Error(e));}}
 std::optional<kacha::FlutterError> NativeCaptureKitPlugin::RevealFile(const std::string& path){std::wstring args=L"/select,\""+Wide(path)+L"\"";ShellExecuteW(nullptr,L"open",L"explorer.exe",args.c_str(),nullptr,SW_SHOWNORMAL);return std::nullopt;}
-void NativeCaptureKitPlugin::StartLiveCapture(const kacha::LiveCaptureConfig&,std::function<void(std::optional<kacha::FlutterError>)> result){result(kacha::FlutterError("unsupported","Windows 录制后端尚未接入。"));}
-void NativeCaptureKitPlugin::FinishLiveCapture(bool,std::function<void(kacha::ErrorOr<std::optional<std::string>>)> result){result(kacha::FlutterError("not-recording","当前没有录制。"));}
+void NativeCaptureKitPlugin::StartLiveCapture(const kacha::LiveCaptureConfig& config,std::function<void(std::optional<kacha::FlutterError>)> result){
+  auto& i=*impl_;try{if(i.live)throw std::runtime_error("已有录制进行中。");auto& f=i.Get(config.session_id(),config.display_id());const auto& values=config.rect();if(values.size()!=4)throw std::runtime_error("无效选区。");double v[4];for(int n=0;n<4;++n){v[n]=std::get<double>(values[n]);if(!std::isfinite(v[n]))throw std::runtime_error("无效选区。");}if(v[0]<0||v[1]<0||v[2]<32||v[3]<32||(v[0]+v[2])*f.scale>f.pixels->width||(v[1]+v[3])*f.scale>f.pixels->height)throw std::runtime_error("录制选区超出屏幕。");if(config.mode()!="scroll"&&config.mode()!="gif"&&config.mode()!="mp4")throw std::runtime_error("Windows 支持 MP4、GIF 和长截图。");
+    RECT crop{static_cast<LONG>(std::round(v[0]*f.scale)),static_cast<LONG>(std::round(v[1]*f.scale)),static_cast<LONG>(std::round((v[0]+v[2])*f.scale)),static_cast<LONG>(std::round((v[1]+v[3])*f.scale))};RECT global{f.rect.left+crop.left,f.rect.top+crop.top,f.rect.left+crop.right,f.rect.top+crop.bottom};auto monitor=f.monitor;i.live_mode=config.mode();i.live=std::make_shared<WindowsLive>();auto* impl=&i;auto alive=i.alive;
+    i.live->progress=[impl,alive](int h,double seconds,const std::string& message){if(!*alive)return;auto now=std::chrono::steady_clock::now();if(now-impl->last_progress<std::chrono::milliseconds(200))return;impl->last_progress=now;impl->Dispatch([impl,alive,h,seconds,message]{if(!*alive||!impl->live)return;SetWindowTextW(impl->live_label,Wide(message+" · "+std::to_string(h)+" px").c_str());impl->events.OnLiveCaptureProgress(impl->live_mode,h,seconds,message,Success,Ignore);});};
+    i.live->failed=[impl,alive](const std::string& message){if(*alive)impl->Dispatch([impl,alive,message]{if(*alive){SetWindowTextW(impl->live_label,Wide(message).c_str());impl->Notice(Wide(message));}});};
+    i.restore=false;i.Cleanup();i.live->Start(monitor,crop,config.mode(),static_cast<int>(config.fps()),config.system_audio(),config.microphone());i.LiveControls(global);i.events.OnLiveCaptureProgress(config.mode(),0,0,"采集已开始",Success,Ignore);result(std::nullopt);
+  }catch(const winrt::hresult_error& e){i.live.reset();i.CloseLiveControls();result(Error(e));i.events.OnCaptureInterrupted(winrt::to_string(e.message()),Success,Ignore);}catch(const std::exception& e){i.live.reset();i.CloseLiveControls();result(Error(e));i.events.OnCaptureInterrupted(e.what(),Success,Ignore);}}
+void NativeCaptureKitPlugin::FinishLiveCapture(bool cancel,std::function<void(kacha::ErrorOr<std::optional<std::string>>)> result){auto* i=impl_.get();if(!i->live||i->finishing_live){result(kacha::FlutterError("not-recording","没有可结束的录制。"));return;}i->finishing_live=true;SetWindowTextW(i->live_label,L"正在保存…");auto live=i->live;auto alive=i->alive;auto mode=i->live_mode;
+ i->workers.emplace_back([i,live,alive,cancel,result,mode]{try{winrt::init_apartment(winrt::apartment_type::multi_threaded);auto path=live->Finish(cancel);if(*alive)i->Dispatch([i,alive,path,cancel,result,mode]{if(!*alive)return;i->live.reset();i->finishing_live=false;i->CloseLiveControls();try{std::wstring final_path=path;if(!cancel){auto chosen=SaveDialog(i->hwnd,mode=="scroll"?L"png":Wide(mode));if(!chosen.empty()){if(!CopyFileW(path.c_str(),chosen.c_str(),FALSE))throw std::runtime_error("文件保存失败，临时文件仍然保留。");DeleteFileW(path.c_str());final_path=chosen;}}i->events.OnLiveCaptureCompleted(Utf8(final_path),mode,Success,Ignore);result(final_path.empty()?std::optional<std::string>():std::optional<std::string>(Utf8(final_path)));}catch(const std::exception& e){i->Notice(Wide(e.what()));i->events.OnLiveCaptureCompleted(Utf8(path),mode,Success,Ignore);result(Error(e));}});}catch(const std::exception& e){auto error=Error(e);if(*alive)i->Dispatch([i,alive,error,result]{if(!*alive)return;i->live.reset();i->finishing_live=false;i->CloseLiveControls();i->events.OnCaptureInterrupted("录制保存失败。",Success,Ignore);result(error);});}});
+}
 }

@@ -6,8 +6,9 @@
 #include <stdexcept>
 #include <flutter/encodable_value.h>
 #include "capture_api.g.h"
+#include "../shared/capture_core.h"
 namespace native_capture_kit {
-struct Pixels { int width=0, height=0; std::vector<uint8_t> bgra; };
+
 std::wstring Wide(const std::string& text);
 std::string Utf8(const std::wstring& text);
 void Check(HRESULT hr);

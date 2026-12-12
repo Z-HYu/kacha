@@ -7,11 +7,11 @@ final class GIFWriter {
   private let file: FileHandle
   private let width: Int
   private let height: Int
-  private let delay: Int
+  private let fps: Int
   private(set) var frames = 0
   private var closed = false
   init(url: URL, width: Int, height: Int, fps: Int) throws {
-    self.width = width; self.height = height; delay = max(2, 100 / fps)
+    self.width = width; self.height = height; self.fps = fps
     FileManager.default.createFile(atPath: url.path, contents: nil)
     file = try FileHandle(forWritingTo: url)
     var header = Array("GIF89a".utf8) + Self.word(width) + Self.word(height) + [0xF7, 0, 0]
@@ -41,6 +41,7 @@ final class GIFWriter {
       emit(Int(rgba[i * 4] & 0xE0) | Int((rgba[i * 4 + 1] >> 3) & 0x1C) | Int(rgba[i * 4 + 2] >> 6))
     }
     emit(257); if bits > 0 { bytes.append(UInt8(value & 255)) }
+    let delay = max(2, ((frames + 1) * 100 + fps / 2) / fps - (frames * 100 + fps / 2) / fps)
     let control: [UInt8] = [0x21, 0xF9, 4, 0] + Self.word(delay) + [0, 0]
     let descriptor: [UInt8] = [0x2C, 0, 0, 0, 0] + Self.word(width) + Self.word(height) + [0, 8]
     try file.write(contentsOf: Data(control + descriptor))

@@ -30,6 +30,11 @@ jobs:
       - run: flutter analyze
       - run: dart format --output=none --set-exit-if-changed apps/kacha/lib apps/kacha/test packages/annotation_engine packages/native_capture_kit/pigeons
       - run: flutter test packages/annotation_engine/test apps/kacha/test
+      - name: Test shared native capture algorithms
+        run: |
+          cmake -S tests -B build/native-tests
+          cmake --build build/native-tests --config Release
+          ctest --test-dir build/native-tests -C Release --output-on-failure
       - name: Test native region geometry and Vision detection
         if: runner.os == 'macOS'
         run: |

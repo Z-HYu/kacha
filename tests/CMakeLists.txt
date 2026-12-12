@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.14)
+project(kacha_native_tests LANGUAGES CXX)
+add_executable(capture_core_test capture_core_test.cpp)
+target_compile_features(capture_core_test PRIVATE cxx_std_17)
+# Assertions remain active in Release test builds.
+if(MSVC)
+  target_compile_options(capture_core_test PRIVATE /UNDEBUG)
+else()
+  target_compile_options(capture_core_test PRIVATE -UNDEBUG)
+endif()
+enable_testing()
+add_test(NAME capture_core COMMAND capture_core_test)

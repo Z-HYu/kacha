@@ -20,6 +20,7 @@ set(PLUGIN_NAME "native_capture_kit_plugin")
 list(APPEND PLUGIN_SOURCES
   "native_capture_kit_plugin.cpp"
   "windows_support.cpp"
+  "windows_live.cpp"
   "native_capture_kit_plugin.h"
   "capture_api.g.cpp"
   "capture_api.g.h"
@@ -51,7 +52,7 @@ target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 # dependencies here.
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin d3d11 dxgi dwmapi gdiplus shlwapi shcore ole32 shell32 windowsapp advapi32)
+target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin d3d11 dxgi dwmapi gdiplus shlwapi shcore ole32 shell32 windowsapp advapi32 mfplat mfreadwrite mfuuid oleaut32)
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 # This list could contain prebuilt libraries, or libraries created by an

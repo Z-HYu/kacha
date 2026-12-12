@@ -88,7 +88,7 @@ void Redact(Pixels& p,const flutter::EncodableList& regions,double scale,double 
     int x1=std::clamp(static_cast<int>(std::ceil((r.x()+r.width()-ox)*scale)),0,p.width),y1=std::clamp(static_cast<int>(std::ceil((r.y()+r.height()-oy)*scale)),0,p.height);
     const int block=std::max(4,static_cast<int>(12*scale));
     if(r.kind()=="blur") {
-      auto original=p.bgra;const int radius=std::max(4,static_cast<int>(16*scale));
+      const int radius=std::max(4,static_cast<int>(16*scale));
       // Separable bounded box blur; all samples stay inside the privacy region.
       for(int pass=0;pass<2;++pass) {
         const auto source=p.bgra;

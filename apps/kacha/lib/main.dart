@@ -125,8 +125,12 @@ class _KachaHomeState extends State<KachaHome>
   }
 
   Future<void> start({String action = 'copy', bool fromHotkey = false}) async {
-    if (busy || session != null || liveMode != null || caps?.screenshot != true)
+    if (busy ||
+        session != null ||
+        liveMode != null ||
+        caps?.screenshot != true) {
       return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -265,7 +269,7 @@ class _KachaHomeState extends State<KachaHome>
     double seconds,
     String message,
   ) {
-    if (mounted)
+    if (mounted) {
       setState(() {
         session = null;
         activeDisplay = null;
@@ -273,6 +277,7 @@ class _KachaHomeState extends State<KachaHome>
         liveMessage = message;
         busy = false;
       });
+    }
   }
 
   @override
@@ -303,13 +308,14 @@ class _KachaHomeState extends State<KachaHome>
       api
           .editImage(path)
           .then((value) {
-            if (mounted)
+            if (mounted) {
               setState(() {
                 session = value;
                 activeDisplay = value.activeDisplayId;
                 captureAction = 'copy';
                 captureFromHotkey = false;
               });
+            }
           })
           .catchError((Object e) {
             if (mounted) setState(() => error = readableError(e));

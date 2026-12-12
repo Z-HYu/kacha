@@ -135,11 +135,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? null
                   : () => run(() async {
                       final path = await widget.api.pickAutoSaveFolder();
-                      if (path != null && mounted)
+                      if (path != null && mounted) {
                         setState(() {
                           values!['autoSavePath'] = path;
                           values!['autoSave'] = true;
                         });
+                      }
                     }),
               child: const Text('选择自动保存文件夹'),
             ),
@@ -191,8 +192,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     ? null
                     : () => run(() async {
                         await widget.api.setAiKey('');
-                        if (mounted)
+                        if (mounted) {
                           setState(() => values!['aiKeyConfigured'] = false);
+                        }
                       }),
                 child: const Text('移除 API Key'),
               ),
