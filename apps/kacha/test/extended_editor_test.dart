@@ -20,7 +20,11 @@ void main() {
     addTearDown(() => messenger.setMockMessageHandler(channel.name, null));
   }
 
-  Future<void> editor(WidgetTester tester) async {
+  Future<void> editor(
+    WidgetTester tester, {
+    String action = 'copy',
+    Future<void> Function()? onCancel,
+  }) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -46,14 +50,14 @@ void main() {
             displays: [display],
           ),
           display: display,
-          initialAction: 'copy',
+          initialAction: action,
           caps: CaptureCapabilities(
             screenshot: true,
             ocr: true,
             pin: true,
             liveCapture: true,
           ),
-          onCancel: () async {},
+          onCancel: onCancel ?? () async {},
           onComplete: (_, _, _) async {},
         ),
       ),
@@ -127,6 +131,45 @@ void main() {
       expect(config!.microphone, false);
       expect(find.textContaining('显示器已断开'), findsOneWidget);
       expect(find.byTooltip('长截图'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'automatic scroll selection is focused and requests access only on confirmation',
+    (tester) async {
+      var requests = 0;
+      var cancelled = false;
+      reply(
+        'startLiveCapture',
+        (_) => ['auto-scroll-permission', '自动滚动需要辅助功能权限。', null],
+      );
+      reply('requestAutoScrollAccess', (_) {
+        expect(cancelled, isTrue);
+        requests++;
+        return [false];
+      });
+      await editor(
+        tester,
+        action: 'scroll',
+        onCancel: () async {
+          cancelled = true;
+        },
+      );
+      expect(find.byTooltip('文字标注'), findsNothing);
+      expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
+      await tester.tap(find.text('开始自动长截图'));
+      await tester.pumpAndSettle();
+      expect(find.text('允许自动滚动'), findsOneWidget);
+      expect(requests, 0);
+      await tester.tap(find.widgetWithText(TextButton, '取消'));
+      await tester.pumpAndSettle();
+      expect(requests, 0);
+      expect(cancelled, isFalse);
+      await tester.tap(find.text('开始自动长截图'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('前往授权'));
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+      expect(tester.takeException(), isNull);
     },
   );
   testWidgets(

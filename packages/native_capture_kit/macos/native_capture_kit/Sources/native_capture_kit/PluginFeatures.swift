@@ -104,10 +104,12 @@ extension NativeCaptureKitPlugin {
           return area.contains(point)
         }
         guard let target, let pid = target[kCGWindowOwnerPID as String] as? Int32,
-          let number = target[kCGWindowNumber as String] as? UInt32 else {
+          let number = target[kCGWindowNumber as String] as? UInt32,
+          let bounds = target[kCGWindowBounds as String] as? [String: Any],
+          let windowBounds = CGRect(dictionaryRepresentation: bounds as CFDictionary) else {
           throw failure("scroll-target", "请在可滚动窗口内部框选区域。")
         }
-        automaticScroll = AutomaticScroll(point: point, pid: pid, windowID: number, viewportHeight: rect.height)
+        automaticScroll = AutomaticScroll(point: point, pid: pid, windowID: number, windowBounds: windowBounds, viewportHeight: rect.height)
       }
       let live = try LiveCapture(mode: config.mode); liveCapture = live
       restoreMainAfterCapture = false

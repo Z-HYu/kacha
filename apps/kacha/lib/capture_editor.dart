@@ -180,7 +180,10 @@ class _CaptureEditorState extends State<CaptureEditor> {
     } catch (e) {
       if (mounted) {
         if (e is PlatformException && e.code == 'auto-scroll-permission') {
-          editingText = true;
+          setState(() {
+            exporting = false;
+            editingText = true;
+          });
           await showDialog<void>(
             context: context,
             builder: (context) => AlertDialog(
@@ -196,8 +199,15 @@ class _CaptureEditorState extends State<CaptureEditor> {
                 FilledButton(
                   onPressed: () async {
                     Navigator.pop(context);
-                    widget.onCancel();
-                    await widget.api.requestAutoScrollAccess();
+                    final api = widget.api;
+                    await widget.onCancel();
+                    try {
+                      await api.requestAutoScrollAccess();
+                    } on PlatformException catch (error) {
+                      debugPrint(
+                        'Unable to open auto-scroll access: ${error.code}',
+                      );
+                    }
                   },
                   child: const Text('前往授权'),
                 ),

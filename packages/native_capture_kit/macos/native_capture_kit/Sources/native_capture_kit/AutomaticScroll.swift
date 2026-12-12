@@ -7,14 +7,15 @@ final class AutomaticScroll {
   let point: CGPoint
   let pid: pid_t
   let windowID: CGWindowID
+  let windowBounds: CGRect
   let step: Int32
   var timer: Timer?
   let pacer = AutomaticScrollPacer()
   var stopped = false
   var finished: ((String) -> Void)?
   var targetIsFrontmost: () -> Bool
-  init(point: CGPoint, pid: pid_t, windowID: CGWindowID, viewportHeight: CGFloat) {
-    self.point = point; self.pid = pid; self.windowID = windowID
+  init(point: CGPoint, pid: pid_t, windowID: CGWindowID, windowBounds: CGRect, viewportHeight: CGFloat) {
+    self.point = point; self.pid = pid; self.windowID = windowID; self.windowBounds = windowBounds
     step = Int32(max(12, min(160, viewportHeight / 4)))
     targetIsFrontmost = {
       let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -48,7 +49,9 @@ final class AutomaticScroll {
         let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
       return rect.contains(point)
     }
-    guard target?[kCGWindowNumber as String] as? UInt32 == windowID else {
+    guard target?[kCGWindowNumber as String] as? UInt32 == windowID,
+      let bounds = target?[kCGWindowBounds as String] as? [String: Any],
+      CGRect(dictionaryRepresentation: bounds as CFDictionary) == windowBounds else {
       complete("已停止自动滚动：选中的窗口已移动或被遮挡。"); return
     }
     switch pacer.next(now: now) {

@@ -120,6 +120,7 @@ struct NativeCaptureKitPlugin::Impl {
   HWND mode_toolbar = nullptr, toolbar_previous = nullptr;
   HWND scroll_target = nullptr, scroll_root = nullptr;
   POINT scroll_point{};
+  RECT scroll_bounds{};
   int scroll_height = 0, scroll_before = 0, scroll_still = 0;
   bool scroll_waiting = false, scroll_mismatch = false;
   std::chrono::steady_clock::time_point scroll_sent{}, scroll_changed{}, scroll_began{};
@@ -371,7 +372,10 @@ struct NativeCaptureKitPlugin::Impl {
     HWND front = GetForegroundWindow();
     DWORD pid = 0;
     GetWindowThreadProcessId(front, &pid);
+    RECT current_bounds{};
     if (!IsWindow(scroll_target) ||
+        !GetWindowRect(scroll_root, &current_bounds) ||
+        !EqualRect(&current_bounds, &scroll_bounds) ||
         (front != scroll_root && pid != GetCurrentProcessId()) ||
         GetAncestor(WindowFromPoint(scroll_point), GA_ROOT) != scroll_root) {
       stop(L"目标窗口已改变，停止自动滚动");
@@ -1265,6 +1269,8 @@ void NativeCaptureKitPlugin::StartLiveCapture(
       GetWindowThreadProcessId(i.scroll_root, &pid);
       if (!i.scroll_target || pid == GetCurrentProcessId())
         throw std::runtime_error("请在可滚动窗口内选择区域。");
+      if (!GetWindowRect(i.scroll_root, &i.scroll_bounds))
+        throw std::runtime_error("无法读取滚动窗口位置。");
       SetForegroundWindow(i.scroll_root);
       i.scroll_height = i.scroll_before = i.scroll_still = 0;
       i.scroll_waiting = i.scroll_mismatch = false;
