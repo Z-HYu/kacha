@@ -66,11 +66,18 @@ enum class CapturePermission {
 // Generated class from Pigeon that represents data sent in messages.
 class CaptureCapabilities {
  public:
-  // Constructs an object setting all fields.
+  // Constructs an object setting all non-nullable fields.
   explicit CaptureCapabilities(
     bool screenshot,
     bool ocr,
     bool pin);
+
+  // Constructs an object setting all fields.
+  explicit CaptureCapabilities(
+    bool screenshot,
+    bool ocr,
+    bool pin,
+    const std::string* capture_shortcut);
 
   bool screenshot() const;
   void set_screenshot(bool value_arg);
@@ -80,6 +87,10 @@ class CaptureCapabilities {
 
   bool pin() const;
   void set_pin(bool value_arg);
+
+  const std::string* capture_shortcut() const;
+  void set_capture_shortcut(const std::string_view* value_arg);
+  void set_capture_shortcut(std::string_view value_arg);
 
   bool operator==(const CaptureCapabilities& other) const;
   bool operator!=(const CaptureCapabilities& other) const;
@@ -94,6 +105,7 @@ class CaptureCapabilities {
   bool screenshot_;
   bool ocr_;
   bool pin_;
+  std::optional<std::string> capture_shortcut_;
 };
 
 

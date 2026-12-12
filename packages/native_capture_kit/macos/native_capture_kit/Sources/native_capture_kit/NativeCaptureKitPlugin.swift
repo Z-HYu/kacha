@@ -35,6 +35,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   private var previousFrame: NSRect?
   private var previousStyle: NSWindow.StyleMask?
   private var statusItem: NSStatusItem?
+  private var shortcutLabel: String?
   private var hotKey: EventHotKeyRef?
   private var hotKeyHandler: EventHandlerRef?
   private var screenObserver: NSObjectProtocol?
@@ -68,7 +69,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   }
 
   func capabilities() throws -> CaptureCapabilities {
-    CaptureCapabilities(screenshot: true, ocr: true, pin: true)
+    CaptureCapabilities(screenshot: true, ocr: true, pin: true, captureShortcut: shortcutLabel)
   }
   func checkScreenCapturePermission() throws -> CapturePermission {
     CGPreflightScreenCaptureAccess() ? .granted : .notDetermined
@@ -202,8 +203,8 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     }
     let buffer = frame.texture.buffer
     let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
-    let x = min(width - 1, max(0, Int(logicalX * frame.descriptor.devicePixelRatio)))
-    let y = min(height - 1, max(0, Int(logicalY * frame.descriptor.devicePixelRatio)))
+    let x = Int(min(Double(width - 1), max(0, logicalX * frame.descriptor.devicePixelRatio)))
+    let y = Int(min(Double(height - 1), max(0, logicalY * frame.descriptor.devicePixelRatio)))
     let r = Int(radius), side = r * 2 + 1
     CVPixelBufferLockBaseAddress(buffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -341,8 +342,17 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
       plugin.triggerCapture(); return noErr
     }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &hotKeyHandler)
     let id = EventHotKeyID(signature: 0x4B414348, id: 1)
-    let status = RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(cmdKey | shiftKey), id, GetApplicationEventTarget(), 0, &hotKey)
-    if status != noErr { capture.title = "截取屏幕（快捷键被占用）" }
+    // Other screenshot tools commonly occupy Command-Shift-A. Advertise only
+    // a successfully registered shortcut, and keep the menu usable on conflict.
+    for (modifiers, label) in [(UInt32(cmdKey | shiftKey), "⌘ ⇧ A"),
+                              (UInt32(controlKey | optionKey), "⌃ ⌥ A")] {
+      if RegisterEventHotKey(UInt32(kVK_ANSI_A), modifiers, id, GetApplicationEventTarget(), 0, &hotKey) == noErr {
+        shortcutLabel = label
+        capture.title = "截取屏幕（\(label)）"
+        break
+      }
+    }
+    if shortcutLabel == nil { capture.title = "截取屏幕（快捷键被占用）" }
   }
   @objc private func triggerCapture() {
     guard !capturing, sessionId == nil else { return }

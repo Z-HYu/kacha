@@ -18,10 +18,12 @@ class CaptureCapabilities {
     required this.screenshot,
     required this.ocr,
     required this.pin,
+    this.captureShortcut,
   });
   bool screenshot;
   bool ocr;
   bool pin;
+  String? captureShortcut;
 }
 
 class DisplaySnapshot {

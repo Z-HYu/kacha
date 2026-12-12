@@ -188,6 +188,7 @@ struct CaptureCapabilities: Hashable {
   var screenshot: Bool
   var ocr: Bool
   var pin: Bool
+  var captureShortcut: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -195,11 +196,13 @@ struct CaptureCapabilities: Hashable {
     let screenshot = pigeonVar_list[0] as! Bool
     let ocr = pigeonVar_list[1] as! Bool
     let pin = pigeonVar_list[2] as! Bool
+    let captureShortcut: String? = nilOrValue(pigeonVar_list[3])
 
     return CaptureCapabilities(
       screenshot: screenshot,
       ocr: ocr,
-      pin: pin
+      pin: pin,
+      captureShortcut: captureShortcut
     )
   }
   func toList() -> [Any?] {
@@ -207,13 +210,14 @@ struct CaptureCapabilities: Hashable {
       screenshot,
       ocr,
       pin,
+      captureShortcut,
     ]
   }
   static func == (lhs: CaptureCapabilities, rhs: CaptureCapabilities) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return deepEqualsCaptureApi(lhs.screenshot, rhs.screenshot) && deepEqualsCaptureApi(lhs.ocr, rhs.ocr) && deepEqualsCaptureApi(lhs.pin, rhs.pin)
+    return deepEqualsCaptureApi(lhs.screenshot, rhs.screenshot) && deepEqualsCaptureApi(lhs.ocr, rhs.ocr) && deepEqualsCaptureApi(lhs.pin, rhs.pin) && deepEqualsCaptureApi(lhs.captureShortcut, rhs.captureShortcut)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -221,6 +225,7 @@ struct CaptureCapabilities: Hashable {
     deepHashCaptureApi(value: screenshot, hasher: &hasher)
     deepHashCaptureApi(value: ocr, hasher: &hasher)
     deepHashCaptureApi(value: pin, hasher: &hasher)
+    deepHashCaptureApi(value: captureShortcut, hasher: &hasher)
   }
 }
 

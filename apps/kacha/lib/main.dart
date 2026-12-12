@@ -430,7 +430,9 @@ class _KachaHomeState extends State<KachaHome> implements CaptureFlutterApi {
                               const SizedBox(height: 12),
                               Text(
                                 Platform.isMacOS
-                                    ? '也可以按  ⌘ ⇧ A  随时唤起'
+                                    ? (caps?.captureShortcut == null
+                                          ? '快捷键已被占用，可使用菜单栏截图'
+                                          : '也可以按  ${caps!.captureShortcut}  随时唤起')
                                     : 'Windows 捕获后端正在开发中',
                                 style: const TextStyle(
                                   fontSize: 11,

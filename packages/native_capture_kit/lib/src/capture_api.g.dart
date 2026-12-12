@@ -117,6 +117,7 @@ class CaptureCapabilities {
     required this.screenshot,
     required this.ocr,
     required this.pin,
+    this.captureShortcut,
   });
 
   bool screenshot;
@@ -125,11 +126,14 @@ class CaptureCapabilities {
 
   bool pin;
 
+  String? captureShortcut;
+
   List<Object?> _toList() {
     return <Object?>[
       screenshot,
       ocr,
       pin,
+      captureShortcut,
     ];
   }
 
@@ -142,6 +146,7 @@ class CaptureCapabilities {
       screenshot: result[0]! as bool,
       ocr: result[1]! as bool,
       pin: result[2]! as bool,
+      captureShortcut: result[3] as String?,
     );
   }
 
@@ -154,7 +159,7 @@ class CaptureCapabilities {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(screenshot, other.screenshot) && _deepEquals(ocr, other.ocr) && _deepEquals(pin, other.pin);
+    return _deepEquals(screenshot, other.screenshot) && _deepEquals(ocr, other.ocr) && _deepEquals(pin, other.pin) && _deepEquals(captureShortcut, other.captureShortcut);
   }
 
   @override

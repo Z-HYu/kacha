@@ -235,6 +235,16 @@ CaptureCapabilities::CaptureCapabilities(
     ocr_(ocr),
     pin_(pin) {}
 
+CaptureCapabilities::CaptureCapabilities(
+  bool screenshot,
+  bool ocr,
+  bool pin,
+  const std::string* capture_shortcut)
+ : screenshot_(screenshot),
+    ocr_(ocr),
+    pin_(pin),
+    capture_shortcut_(capture_shortcut ? std::optional<std::string>(*capture_shortcut) : std::nullopt) {}
+
 bool CaptureCapabilities::screenshot() const {
   return screenshot_;
 }
@@ -262,12 +272,26 @@ void CaptureCapabilities::set_pin(bool value_arg) {
 }
 
 
+const std::string* CaptureCapabilities::capture_shortcut() const {
+  return capture_shortcut_ ? &(*capture_shortcut_) : nullptr;
+}
+
+void CaptureCapabilities::set_capture_shortcut(const std::string_view* value_arg) {
+  capture_shortcut_ = value_arg ? std::optional<std::string>(*value_arg) : std::nullopt;
+}
+
+void CaptureCapabilities::set_capture_shortcut(std::string_view value_arg) {
+  capture_shortcut_ = value_arg;
+}
+
+
 EncodableList CaptureCapabilities::ToEncodableList() const {
   EncodableList list;
-  list.reserve(3);
+  list.reserve(4);
   list.push_back(EncodableValue(screenshot_));
   list.push_back(EncodableValue(ocr_));
   list.push_back(EncodableValue(pin_));
+  list.push_back(capture_shortcut_ ? EncodableValue(*capture_shortcut_) : EncodableValue());
   return list;
 }
 
@@ -276,11 +300,15 @@ CaptureCapabilities CaptureCapabilities::FromEncodableList(const EncodableList& 
     std::get<bool>(list[0]),
     std::get<bool>(list[1]),
     std::get<bool>(list[2]));
+  auto& encodable_capture_shortcut = list[3];
+  if (!encodable_capture_shortcut.IsNull()) {
+    decoded.set_capture_shortcut(std::get<std::string>(encodable_capture_shortcut));
+  }
   return decoded;
 }
 
 bool CaptureCapabilities::operator==(const CaptureCapabilities& other) const {
-  return PigeonInternalDeepEquals(screenshot_, other.screenshot_) && PigeonInternalDeepEquals(ocr_, other.ocr_) && PigeonInternalDeepEquals(pin_, other.pin_);
+  return PigeonInternalDeepEquals(screenshot_, other.screenshot_) && PigeonInternalDeepEquals(ocr_, other.ocr_) && PigeonInternalDeepEquals(pin_, other.pin_) && PigeonInternalDeepEquals(capture_shortcut_, other.capture_shortcut_);
 }
 
 bool CaptureCapabilities::operator!=(const CaptureCapabilities& other) const {
@@ -292,6 +320,7 @@ size_t CaptureCapabilities::Hash() const {
   result = result * 31 + PigeonInternalDeepHash(screenshot_);
   result = result * 31 + PigeonInternalDeepHash(ocr_);
   result = result * 31 + PigeonInternalDeepHash(pin_);
+  result = result * 31 + PigeonInternalDeepHash(capture_shortcut_);
   return result;
 }
 
