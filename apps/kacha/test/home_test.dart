@@ -18,6 +18,7 @@ void main() {
   }
 
   setUp(() {
+    reply('showCaptureToolbar', (_) => <Object?>[]);
     reply(
       'capabilities',
       (_) => [CaptureCapabilities(screenshot: true, ocr: true, pin: true)],
@@ -34,6 +35,7 @@ void main() {
       'startCaptureSession',
       'openScreenCaptureSettings',
       'endCaptureSession',
+      'showCaptureToolbar',
     ]) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMessageHandler(
@@ -120,14 +122,18 @@ void main() {
   });
 
   testWidgets(
-    'authorized hotkey opens the editor as a background capture and Escape ends it',
+    'hotkey shows mode toolbar before capture; chosen mode opens background editor',
     (tester) async {
       tester.view.physicalSize = const Size(1080, 740);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       reply('checkScreenCapturePermission', (_) => [CapturePermission.granted]);
-      var starts = 0, ends = 0;
+      var starts = 0, ends = 0, toolbars = 0;
+      reply('showCaptureToolbar', (_) {
+        toolbars++;
+        return <Object?>[];
+      });
       reply('startCaptureSession', (args) {
         expect(args, [true]);
         starts++;
@@ -166,6 +172,15 @@ void main() {
       expect(
         CaptureFlutterApi.pigeonChannelCodec.decodeMessage(response),
         <Object?>[],
+      );
+      await tester.pumpAndSettle();
+      expect(starts, 0);
+      expect(toolbars, 1);
+      expect(find.byType(Texture), findsNothing);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onCaptureModeSelected',
+        CaptureFlutterApi.pigeonChannelCodec.encodeMessage(['scroll']),
+        (_) {},
       );
       await tester.pumpAndSettle();
       expect(starts, 1);

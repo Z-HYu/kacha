@@ -15,7 +15,7 @@ if [[ -n "${DEVELOPER_ID_APPLICATION:-}" ]]; then
   while IFS= read -r -d '' framework; do
     codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID_APPLICATION" "$framework"
   done < <(find "$staging/Kacha.app/Contents/Frameworks" -depth -name '*.framework' -print0)
-  codesign --force --options runtime --timestamp --entitlements apps/kacha/macos/Runner/Release.entitlements \
+  codesign --force --options runtime --timestamp --entitlements "${KACHA_ENTITLEMENTS:-apps/kacha/macos/Runner/Release.entitlements}" \
     --sign "$DEVELOPER_ID_APPLICATION" "$staging/Kacha.app"
   codesign --verify --deep --strict "$staging/Kacha.app"
   image_name=Kacha.dmg

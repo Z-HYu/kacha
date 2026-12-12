@@ -26,6 +26,9 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   let events: CaptureFlutterApi
   let context = CIContext(options: [.cacheIntermediates: false])
   var liveCapture: LiveCapture?
+  var automaticScroll: AutomaticScroll?
+  var modePanel: CaptureModePanel?
+  var toolbarApplication: NSRunningApplication?
   var liveWindows: [NSWindow] = []
   var liveLabel: NSTextField?
   var livePreview: NSImageView?
@@ -123,7 +126,9 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
     capturing = true
     captureFromHotkey = fromHotkey
     restoreMainAfterCapture = !fromHotkey && window?.isVisible == true
-    previousApplication = NSWorkspace.shared.frontmostApplication
+    previousApplication = fromHotkey ? (toolbarApplication ?? NSWorkspace.shared.frontmostApplication) : NSWorkspace.shared.frontmostApplication
+    toolbarApplication = nil
+    closeCaptureToolbar()
     window?.orderOut(nil)
     Task { @MainActor in
       do {
@@ -514,10 +519,6 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   @objc private func triggerCapture() {
     guard !capturing, sessionId == nil, liveCapture == nil else { return }
     hotkeyLogger.notice("Capture shortcut received")
-    if permissionReviewRequired || !CGPreflightScreenCaptureAccess() {
-      showCaptureNotice("尚未授权屏幕录制，请从菜单栏打开 Kacha 完成授权。")
-      return
-    }
     events.onGlobalHotkeyTriggered { [weak self] result in
       if case .failure = result {
         self?.showCaptureNotice("截图暂不可用，请从菜单栏重新打开 Kacha 后重试。")

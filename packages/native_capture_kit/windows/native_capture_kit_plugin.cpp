@@ -33,6 +33,7 @@ using winrt::Windows::Data::Json::JsonValue;
 namespace {
 constexpr UINT kTray = WM_APP + 81, kDispatch = WM_APP + 82;
 constexpr UINT_PTR kTimer = 4981;
+constexpr UINT_PTR kScrollTimer = 4982;
 void Success() {}
 void Ignore(const kacha::FlutterError &) {}
 kacha::FlutterError Error(const std::exception &e) {
@@ -116,6 +117,12 @@ struct NativeCaptureKitPlugin::Impl {
   bool finishing_live = false;
   std::vector<HWND> live_windows;
   HWND live_label = nullptr;
+  HWND mode_toolbar = nullptr, toolbar_previous = nullptr;
+  HWND scroll_target = nullptr, scroll_root = nullptr;
+  POINT scroll_point{};
+  int scroll_height = 0, scroll_before = 0, scroll_still = 0;
+  bool scroll_waiting = false, scroll_mismatch = false;
+  std::chrono::steady_clock::time_point scroll_sent{}, scroll_changed{}, scroll_began{};
   std::chrono::steady_clock::time_point last_progress{};
   JsonObject preferences;
   std::vector<std::thread> workers;
@@ -156,6 +163,9 @@ struct NativeCaptureKitPlugin::Impl {
     }
   }
   ~Impl() {
+    KillTimer(hwnd, kScrollTimer);
+    if (mode_toolbar)
+      DestroyWindow(mode_toolbar);
     *alive = false;
     if (live) {
       try {
@@ -215,6 +225,10 @@ struct NativeCaptureKitPlugin::Impl {
                        JsonValue::CreateStringValue(winrt::to_hstring(name)));
   }
   std::optional<LRESULT> Message(UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_TIMER && wp == kScrollTimer) {
+      ScrollTick();
+      return 0;
+    }
     if (msg == kDispatch) {
       std::unique_ptr<std::function<void()>> cb(
           reinterpret_cast<std::function<void()> *>(lp));
@@ -282,6 +296,123 @@ struct NativeCaptureKitPlugin::Impl {
       return 0;
     }
     return std::nullopt;
+  }
+  static LRESULT CALLBACK ToolbarProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    auto *i = reinterpret_cast<Impl *>(GetWindowLongPtr(w, GWLP_USERDATA));
+    if (msg == WM_NCCREATE) {
+      i = static_cast<Impl *>(
+          reinterpret_cast<CREATESTRUCT *>(lp)->lpCreateParams);
+      SetWindowLongPtr(w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(i));
+    }
+    if (i && (msg == WM_CLOSE || (msg == WM_KEYDOWN && wp == VK_ESCAPE))) {
+      DestroyWindow(w);
+      i->mode_toolbar = nullptr;
+      return 0;
+    }
+    if (i && msg == WM_COMMAND) {
+      int choice = LOWORD(wp);
+      const char *modes[] = {"copy", "scroll", "mp4", "gif", "ocr"};
+      if (choice >= 1 && choice <= 5) {
+        DestroyWindow(w);
+        i->mode_toolbar = nullptr;
+        if (IsWindow(i->toolbar_previous))
+          SetForegroundWindow(i->toolbar_previous);
+        i->events.OnCaptureModeSelected(modes[choice - 1], Success, Ignore);
+      }
+      return 0;
+    }
+    return DefWindowProc(w, msg, wp, lp);
+  }
+  void Toolbar() {
+    if (!session.empty() || live)
+      return;
+    if (mode_toolbar) {
+      DestroyWindow(mode_toolbar);
+      mode_toolbar = nullptr;
+      return;
+    }
+    toolbar_previous = GetForegroundWindow();
+    WNDCLASSW cls{};
+    cls.lpfnWndProc = ToolbarProc;
+    cls.hInstance = GetModuleHandle(nullptr);
+    cls.lpszClassName = L"KachaCaptureToolbar";
+    cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    cls.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    RegisterClassW(&cls);
+    POINT pt;
+    GetCursorPos(&pt);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfo(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &info);
+    mode_toolbar = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.lpszClassName,
+        L"Kacha · 选择截图方式", WS_CAPTION | WS_SYSMENU,
+        (info.rcWork.left + info.rcWork.right - 650) / 2, info.rcWork.top + 36,
+        650, 110, nullptr, nullptr, cls.hInstance, this);
+    const wchar_t *labels[] = {L"区域截图", L"自动长截图", L"录屏 MP4",
+                               L"动图 GIF", L"提取文字"};
+    for (int n = 0; n < 5; ++n)
+      CreateWindowW(L"BUTTON", labels[n], WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+                    12 + n * 126, 18, 118, 40, mode_toolbar,
+                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(n + 1)),
+                    cls.hInstance, nullptr);
+    ShowWindow(mode_toolbar, SW_SHOWNOACTIVATE);
+  }
+  void ScrollTick() {
+    if (!live || finishing_live) {
+      KillTimer(hwnd, kScrollTimer);
+      return;
+    }
+    auto stop = [this](const wchar_t *reason) {
+      KillTimer(hwnd, kScrollTimer);
+      SetWindowTextW(live_label, reason);
+      plugin->FinishLiveCapture(false, [](auto) {});
+    };
+    HWND front = GetForegroundWindow();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(front, &pid);
+    if (!IsWindow(scroll_target) ||
+        (front != scroll_root && pid != GetCurrentProcessId()) ||
+        GetAncestor(WindowFromPoint(scroll_point), GA_ROOT) != scroll_root) {
+      stop(L"目标窗口已改变，停止自动滚动");
+      return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (now - scroll_began > std::chrono::seconds(180)) {
+      stop(L"已达自动滚动时间上限，保留已截取内容");
+      return;
+    }
+    if (scroll_height == 0) {
+      if (now - scroll_changed > std::chrono::seconds(4))
+        stop(L"未收到画面，停止自动滚动");
+      return;
+    }
+    if (scroll_waiting) {
+      if (scroll_height > scroll_before) {
+        if (now - scroll_changed < std::chrono::milliseconds(300))
+          return;
+        scroll_still = 0;
+      } else {
+        if (now - scroll_sent < std::chrono::milliseconds(1300))
+          return;
+        if (scroll_mismatch) {
+          stop(L"拼接未匹配，已保留已截取内容");
+          return;
+        }
+        if (++scroll_still >= 3) {
+          stop(L"已到页面底部，自动滚动完成");
+          return;
+        }
+      }
+    }
+    scroll_before = scroll_height;
+    scroll_sent = now;
+    scroll_waiting = true;
+    // Target only the window selected at capture time; never move the pointer
+    // or send input into whatever application happens to become foreground.
+    if (!PostMessage(scroll_target, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA),
+                     MAKELPARAM(scroll_point.x, scroll_point.y)))
+      stop(L"目标应用拒绝滚动，已停止");
   }
   static LRESULT CALLBACK VisualProc(HWND window, UINT msg, WPARAM wp,
                                      LPARAM lp) {
@@ -426,6 +557,8 @@ struct NativeCaptureKitPlugin::Impl {
     live_windows.push_back(control);
   }
   void CloseLiveControls() {
+    KillTimer(hwnd, kScrollTimer);
+    scroll_target = nullptr;
     for (auto w : live_windows)
       if (IsWindow(w))
         DestroyWindow(w);
@@ -1101,6 +1234,10 @@ void NativeCaptureKitPlugin::StartLiveCapture(
       impl->Dispatch([impl, alive, h, seconds, message] {
         if (!*alive || !impl->live)
           return;
+        if (h != impl->scroll_height)
+          impl->scroll_changed = std::chrono::steady_clock::now();
+        impl->scroll_height = h;
+        impl->scroll_mismatch = message.find("未找到") != std::string::npos;
         SetWindowTextW(
             impl->live_label,
             Wide(message + " · " + std::to_string(h) + " px").c_str());
@@ -1119,9 +1256,25 @@ void NativeCaptureKitPlugin::StartLiveCapture(
     };
     i.restore = false;
     i.Cleanup();
+    if (config.mode() == "scroll") {
+      i.scroll_point = {(global.left + global.right) / 2,
+                        (global.top + global.bottom) / 2};
+      i.scroll_target = WindowFromPoint(i.scroll_point);
+      i.scroll_root = GetAncestor(i.scroll_target, GA_ROOT);
+      DWORD pid = 0;
+      GetWindowThreadProcessId(i.scroll_root, &pid);
+      if (!i.scroll_target || pid == GetCurrentProcessId())
+        throw std::runtime_error("请在可滚动窗口内选择区域。");
+      SetForegroundWindow(i.scroll_root);
+      i.scroll_height = i.scroll_before = i.scroll_still = 0;
+      i.scroll_waiting = i.scroll_mismatch = false;
+      i.scroll_began = i.scroll_changed = std::chrono::steady_clock::now();
+    }
     i.live->Start(monitor, crop, config.mode(), static_cast<int>(config.fps()),
                   config.system_audio(), config.microphone());
     i.LiveControls(global);
+    if (config.mode() == "scroll")
+      SetTimer(i.hwnd, kScrollTimer, 150, nullptr);
     i.events.OnLiveCaptureProgress(config.mode(), 0, 0, "采集已开始", Success,
                                    Ignore);
     result(std::nullopt);
@@ -1147,6 +1300,7 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
     return;
   }
   i->finishing_live = true;
+  KillTimer(i->hwnd, kScrollTimer);
   SetWindowTextW(i->live_label, L"正在保存…");
   auto live = i->live;
   auto alive = i->alive;
@@ -1211,5 +1365,16 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
         });
     }
   });
+}
+} // namespace native_capture_kit
+
+namespace native_capture_kit {
+std::optional<kacha::FlutterError>
+NativeCaptureKitPlugin::ShowCaptureToolbar() {
+  impl_->Toolbar();
+  return std::nullopt;
+}
+kacha::ErrorOr<bool> NativeCaptureKitPlugin::RequestAutoScrollAccess() {
+  return true;
 }
 } // namespace native_capture_kit

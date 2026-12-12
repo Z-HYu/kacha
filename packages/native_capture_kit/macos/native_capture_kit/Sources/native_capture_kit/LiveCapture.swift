@@ -24,6 +24,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
   var preview: ((CGImage) -> Void)?
   var progress: ((Int, Double, String) -> Void)?
   var interrupted: ((String) -> Void)?
+  var scrollObservation: ((Int, Bool) -> Void)?
 
   init(mode: String) throws {
     self.mode = mode
@@ -96,6 +97,10 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
         let message: String
         if let stitcher { message = try stitcher.append(image) }
         else { try gif?.append(image, presentationTime: time.seconds); message = "GIF 录制中 · 最长 60 秒" }
+        if let stitcher {
+          let height = stitcher.height, mismatch = message.hasPrefix("未找到")
+          DispatchQueue.main.async { [weak self] in self?.scrollObservation?(height, mismatch) }
+        }
         if Date().timeIntervalSince(lastProgress) > 0.2 {
           lastProgress = Date(); let height = stitcher?.height ?? image.height
           let seconds = Date().timeIntervalSince(began)

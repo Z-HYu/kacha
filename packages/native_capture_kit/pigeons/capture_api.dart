@@ -135,6 +135,8 @@ abstract class CaptureHostApi {
   CaptureCapabilities capabilities();
   CapturePermission checkScreenCapturePermission();
   void openScreenCaptureSettings();
+  void showCaptureToolbar();
+  bool requestAutoScrollAccess();
   @async
   CaptureSession startCaptureSession(bool fromHotkey);
   void endCaptureSession(String sessionId);
@@ -177,6 +179,7 @@ abstract class CaptureHostApi {
 @FlutterApi()
 abstract class CaptureFlutterApi {
   void onGlobalHotkeyTriggered();
+  void onCaptureModeSelected(String mode);
   void onActiveDisplayChanged(String displayId);
   void onCaptureInterrupted(String reason);
   void onLiveCaptureProgress(

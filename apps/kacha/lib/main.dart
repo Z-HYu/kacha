@@ -330,7 +330,16 @@ class _KachaHomeState extends State<KachaHome>
 
   @override
   void onGlobalHotkeyTriggered() {
-    start(fromHotkey: true);
+    if (busy || session != null || liveMode != null) return;
+    api.showCaptureToolbar().catchError((Object e) {
+      if (mounted) setState(() => error = readableError(e));
+    });
+  }
+
+  @override
+  void onCaptureModeSelected(String mode) {
+    if (!['copy', 'scroll', 'mp4', 'mov', 'gif', 'ocr'].contains(mode)) return;
+    start(action: mode, fromHotkey: true);
   }
 
   @override
@@ -693,7 +702,7 @@ class _KachaHomeState extends State<KachaHome>
                               ? null
                               : () => start(action: 'scroll'),
                           icon: const Icon(Icons.unfold_more),
-                          label: const Text('滚动长截图'),
+                          label: const Text('自动长截图'),
                         ),
                         OutlinedButton.icon(
                           onPressed: busy || liveMode != null

@@ -84,9 +84,32 @@ extension NativeCaptureKitPlugin {
       guard r.count == 4, r.allSatisfy(\.isFinite), r[0] >= 0, r[1] >= 0, r[2] >= 32, r[3] >= 32,
         r[0] + r[2] <= frame.descriptor.logicalWidth, r[1] + r[3] <= frame.descriptor.logicalHeight,
         let displayID = UInt32(config.displayId) else { throw failure("invalid-crop", "录制选区至少需要 32 × 32 点，且位于显示器内。") }
-      let live = try LiveCapture(mode: config.mode); liveCapture = live
       let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
       let screenRect = CGRect(x: frame.screen.frame.minX + r[0], y: frame.screen.frame.maxY - r[1] - r[3], width: r[2], height: r[3])
+      if config.mode == "scroll" {
+        guard Bundle.main.object(forInfoDictionaryKey: "KachaDistribution") as? String == "desktop" else {
+          throw failure("desktop-required", "自动滚动需要 Kacha 桌面版，请安装桌面版后重试。")
+        }
+        guard CGPreflightPostEventAccess() else {
+          throw failure("auto-scroll-permission", "自动滚动需要辅助功能权限。")
+        }
+        let display = CGDisplayBounds(displayID)
+        let point = CGPoint(x: display.minX + rect.midX, y: display.minY + rect.midY)
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let target = windows.first { item in
+          guard item[kCGWindowLayer as String] as? Int == 0,
+            item[kCGWindowOwnerPID as String] as? Int != Int(ProcessInfo.processInfo.processIdentifier),
+            let bounds = item[kCGWindowBounds as String] as? [String: Any],
+            let area = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+          return area.contains(point)
+        }
+        guard let target, let pid = target[kCGWindowOwnerPID as String] as? Int32,
+          let number = target[kCGWindowNumber as String] as? UInt32 else {
+          throw failure("scroll-target", "请在可滚动窗口内部框选区域。")
+        }
+        automaticScroll = AutomaticScroll(point: point, pid: pid, windowID: number, viewportHeight: rect.height)
+      }
+      let live = try LiveCapture(mode: config.mode); liveCapture = live
       restoreMainAfterCapture = false
       cleanup()
       live.progress = { [weak self] height, seconds, message in
@@ -95,6 +118,12 @@ extension NativeCaptureKitPlugin {
       }
       live.preview = { [weak self] image in
         self?.livePreview?.image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+      }
+      live.scrollObservation = { [weak self] height, mismatch in self?.automaticScroll?.observe(height: height, mismatch: mismatch) }
+      automaticScroll?.finished = { [weak self] message in
+        guard let self, !self.finishingLive else { return }
+        self.liveLabel?.stringValue = message
+        self.finishLiveCapture(cancel: false) { _ in }
       }
       live.interrupted = { [weak self] reason in
         guard let self, !self.finishingLive else { return }
@@ -112,6 +141,7 @@ extension NativeCaptureKitPlugin {
             (view as? NSButton)?.isEnabled = true
           }
           events.onLiveCaptureProgress(mode: config.mode, height: 0, seconds: 0, message: "采集已开始") { _ in }
+          automaticScroll?.start()
           completion(.success(()))
         } catch {
           try? await live.finish(cancel: true)
@@ -142,7 +172,7 @@ extension NativeCaptureKitPlugin {
     panel.title = mode == "scroll" ? "Kacha · 长截图" : "Kacha · \(mode.uppercased()) 录制"
     panel.isReleasedWhenClosed = false; panel.level = .statusBar; panel.hidesOnDeactivate = false
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    let label = NSTextField(labelWithString: mode == "scroll" ? "在绿色边框内向下滚动，完成后保存" : "录制中")
+    let label = NSTextField(labelWithString: mode == "scroll" ? "正在准备自动滚动…" : "录制中")
     label.frame = CGRect(x: 12, y: 22, width: 320, height: 22); label.font = .systemFont(ofSize: 12)
     panel.contentView?.addSubview(label); liveLabel = label
     let done = NSButton(title: "完成保存", target: self, action: #selector(saveLive))
@@ -155,7 +185,7 @@ extension NativeCaptureKitPlugin {
       let preview = NSImageView(frame: CGRect(x: 12, y: 60, width: 128, height: 125))
       preview.imageScaling = .scaleProportionallyUpOrDown
       panel.contentView?.addSubview(preview); livePreview = preview
-      let hint = NSTextField(wrappingLabelWithString: "实时预览\n只向下追加新内容；向上回滚不会重复拼接。\n最多 30,000 像素高 / 3,200 万像素。")
+      let hint = NSTextField(wrappingLabelWithString: "正在自动滚动并拼接\n到达底部自动结束；随时可完成保存或取消。\n切换应用时停止。最多 30,000 像素高。")
       hint.frame = CGRect(x: 154, y: 68, width: 380, height: 104); panel.contentView?.addSubview(hint)
     }
     panel.makeKeyAndOrderFront(nil); liveWindows.append(panel)
@@ -167,6 +197,7 @@ extension NativeCaptureKitPlugin {
     }
   }
   func closeLiveControls() {
+    automaticScroll?.stop(); automaticScroll = nil
     liveTimer?.invalidate(); liveTimer = nil
     liveWindows.forEach { $0.close() }; liveWindows.removeAll(); liveLabel = nil; livePreview = nil
   }
@@ -179,6 +210,7 @@ extension NativeCaptureKitPlugin {
   func finishLiveCapture(cancel: Bool, completion: @escaping (Result<String?, Error>) -> Void) {
     guard let live = liveCapture, !finishingLive else { completion(.failure(failure("not-recording", "没有可结束的录制。"))); return }
     finishingLive = true; liveLabel?.stringValue = "正在保存…"
+    automaticScroll?.stop()
     Task { @MainActor in
       do {
         let url = try await live.finish(cancel: cancel)

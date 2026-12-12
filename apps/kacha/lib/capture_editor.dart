@@ -45,6 +45,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
   List<Offset> draft = [];
   Color color = const Color(0xFFFF665C);
   bool exporting = false, sampling = false, editingText = false;
+  bool get liveSelection =>
+      ['scroll', 'mp4', 'mov', 'gif'].contains(widget.initialAction);
   Rect? transformStart;
   Offset? transformOrigin;
   int? resizeCorner;
@@ -177,8 +179,36 @@ class _CaptureEditorState extends State<CaptureEditor> {
       );
     } catch (e) {
       if (mounted) {
+        if (e is PlatformException && e.code == 'auto-scroll-permission') {
+          editingText = true;
+          await showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('允许自动滚动'),
+              content: const Text(
+                'Kacha 需要辅助功能权限，才能在你选中的窗口内自动滚动。授权后重新开始自动长截图；普通截图无需此权限。',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    Navigator.pop(context);
+                    widget.onCancel();
+                    await widget.api.requestAutoScrollAccess();
+                  },
+                  child: const Text('前往授权'),
+                ),
+              ],
+            ),
+          );
+          editingText = false;
+        }
+        if (!mounted) return;
         setState(() {
-          error = e.toString();
+          error = e is PlatformException ? e.message : e.toString();
           exporting = false;
         });
       }
@@ -604,114 +634,124 @@ class _CaptureEditorState extends State<CaptureEditor> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 2,
                         children: [
-                          button(
-                            Icons.crop_square,
-                            '方框',
-                            () =>
-                                setState(() => tool = AnnotationTool.rectangle),
-                            selected: tool == AnnotationTool.rectangle,
-                          ),
-                          button(
-                            Icons.north_east,
-                            '箭头',
-                            () => setState(() => tool = AnnotationTool.arrow),
-                            selected: tool == AnnotationTool.arrow,
-                          ),
-                          button(
-                            Icons.edit_outlined,
-                            '画笔',
-                            () => setState(() => tool = AnnotationTool.pen),
-                            selected: tool == AnnotationTool.pen,
-                          ),
-                          for (final entry in [
-                            (AnnotationTool.move, Icons.open_with, '移动选区'),
-                            (AnnotationTool.text, Icons.title, '文字标注'),
-                            (AnnotationTool.mosaic, Icons.grid_on, '马赛克'),
-                            (AnnotationTool.blur, Icons.blur_on, '模糊'),
-                          ])
+                          if (!liveSelection) ...[
                             button(
-                              entry.$2,
-                              entry.$3,
-                              () => setState(() => tool = entry.$1),
-                              selected: tool == entry.$1,
+                              Icons.crop_square,
+                              '方框',
+                              () => setState(
+                                () => tool = AnnotationTool.rectangle,
+                              ),
+                              selected: tool == AnnotationTool.rectangle,
                             ),
-                          for (final c in [
-                            const Color(0xFFFF665C),
-                            const Color(0xFFFFD65C),
-                            const Color(0xFF56BAEF),
-                            Colors.white,
-                          ])
-                            Tooltip(
-                              message: '标注颜色',
-                              child: InkWell(
-                                onTap: exporting
-                                    ? null
-                                    : () => setState(() => color = c),
-                                child: Container(
-                                  width: 21,
-                                  height: 21,
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: c,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: color == c
-                                          ? const Color(0xFF80E3BA)
-                                          : Colors.transparent,
-                                      width: 3,
+                            button(
+                              Icons.north_east,
+                              '箭头',
+                              () => setState(() => tool = AnnotationTool.arrow),
+                              selected: tool == AnnotationTool.arrow,
+                            ),
+                            button(
+                              Icons.edit_outlined,
+                              '画笔',
+                              () => setState(() => tool = AnnotationTool.pen),
+                              selected: tool == AnnotationTool.pen,
+                            ),
+                            for (final entry in [
+                              (AnnotationTool.move, Icons.open_with, '移动选区'),
+                              (AnnotationTool.text, Icons.title, '文字标注'),
+                              (AnnotationTool.mosaic, Icons.grid_on, '马赛克'),
+                              (AnnotationTool.blur, Icons.blur_on, '模糊'),
+                            ])
+                              button(
+                                entry.$2,
+                                entry.$3,
+                                () => setState(() => tool = entry.$1),
+                                selected: tool == entry.$1,
+                              ),
+                            for (final c in [
+                              const Color(0xFFFF665C),
+                              const Color(0xFFFFD65C),
+                              const Color(0xFF56BAEF),
+                              Colors.white,
+                            ])
+                              Tooltip(
+                                message: '标注颜色',
+                                child: InkWell(
+                                  onTap: exporting
+                                      ? null
+                                      : () => setState(() => color = c),
+                                  child: Container(
+                                    width: 21,
+                                    height: 21,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: color == c
+                                            ? const Color(0xFF80E3BA)
+                                            : Colors.transparent,
+                                        width: 3,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                          button(
-                            Icons.undo,
-                            '撤销 ⌘Z',
-                            history.canUndo ? history.undo : null,
-                          ),
-                          button(
-                            Icons.redo,
-                            '重做 ⌘⇧Z',
-                            history.canRedo ? history.redo : null,
-                          ),
-                          if (widget.caps.liveCapture == true &&
-                              widget.display.displayId != 'image') ...[
                             button(
-                              Icons.unfold_more,
-                              '长截图',
-                              () => startLive('scroll'),
+                              Icons.undo,
+                              '撤销 ⌘Z',
+                              history.canUndo ? history.undo : null,
                             ),
                             button(
-                              Icons.videocam_outlined,
-                              '录屏',
-                              () => startLive('mp4'),
+                              Icons.redo,
+                              '重做 ⌘⇧Z',
+                              history.canRedo ? history.redo : null,
                             ),
-                            button(
-                              Icons.gif_box_outlined,
-                              'GIF',
-                              () => startLive('gif'),
-                            ),
+                            if (widget.caps.liveCapture == true &&
+                                widget.display.displayId != 'image') ...[
+                              button(
+                                Icons.unfold_more,
+                                '长截图',
+                                () => startLive('scroll'),
+                              ),
+                              button(
+                                Icons.videocam_outlined,
+                                '录屏',
+                                () => startLive('mp4'),
+                              ),
+                              button(
+                                Icons.gif_box_outlined,
+                                'GIF',
+                                () => startLive('gif'),
+                              ),
+                            ],
                           ],
                           button(Icons.restart_alt, '重新框选', reset),
-                          if (widget.caps.ocr)
+                          if (liveSelection)
+                            button(
+                              Icons.open_with,
+                              '调整选区',
+                              () => setState(() => tool = AnnotationTool.move),
+                            ),
+                          if (!liveSelection && widget.caps.ocr)
                             button(
                               Icons.text_fields,
                               '提取文字',
                               () => export('ocr'),
                             ),
-                          if (widget.caps.pin)
+                          if (!liveSelection && widget.caps.pin)
                             button(
                               Icons.push_pin_outlined,
                               '贴图',
                               () => export('pin'),
                             ),
-                          button(
-                            Icons.download_outlined,
-                            '保存 PNG ⌘S',
-                            () => export('save'),
-                          ),
+                          if (!liveSelection)
+                            button(
+                              Icons.download_outlined,
+                              '保存 PNG ⌘S',
+                              () => export('save'),
+                            ),
                           button(Icons.close, '取消 Esc', widget.onCancel),
                           const SizedBox(width: 5),
                           FilledButton.icon(
@@ -742,7 +782,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                                   )
                                 : const Icon(Icons.check, size: 17),
                             label: Text(switch (widget.initialAction) {
-                              'scroll' => '开始长截图',
+                              'scroll' => '开始自动长截图',
                               'mp4' || 'mov' || 'gif' => '开始录制',
                               'ocr' => '提取文字',
                               'pin' => '置顶',

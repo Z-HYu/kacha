@@ -646,6 +646,8 @@ protocol CaptureHostApi {
   func capabilities() throws -> CaptureCapabilities
   func checkScreenCapturePermission() throws -> CapturePermission
   func openScreenCaptureSettings() throws
+  func showCaptureToolbar() throws
+  func requestAutoScrollAccess() throws -> Bool
   func startCaptureSession(fromHotkey: Bool, completion: @escaping (Result<CaptureSession, Error>) -> Void)
   func endCaptureSession(sessionId: String) throws
   func setSelectionLocked(locked: Bool) throws
@@ -710,6 +712,32 @@ class CaptureHostApiSetup {
       }
     } else {
       openScreenCaptureSettingsChannel.setMessageHandler(nil)
+    }
+    let showCaptureToolbarChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.showCaptureToolbar\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      showCaptureToolbarChannel.setMessageHandler { _, reply in
+        do {
+          try api.showCaptureToolbar()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      showCaptureToolbarChannel.setMessageHandler(nil)
+    }
+    let requestAutoScrollAccessChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.requestAutoScrollAccess\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      requestAutoScrollAccessChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.requestAutoScrollAccess()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      requestAutoScrollAccessChannel.setMessageHandler(nil)
     }
     let startCaptureSessionChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.startCaptureSession\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
@@ -1006,6 +1034,7 @@ class CaptureHostApiSetup {
 /// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
 protocol CaptureFlutterApiProtocol {
   func onGlobalHotkeyTriggered(completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onCaptureModeSelected(mode modeArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onActiveDisplayChanged(displayId displayIdArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onCaptureInterrupted(reason reasonArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onLiveCaptureProgress(mode modeArg: String, height heightArg: Int64, seconds secondsArg: Double, message messageArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
@@ -1026,6 +1055,24 @@ class CaptureFlutterApi: CaptureFlutterApiProtocol {
     let channelName: String = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onGlobalHotkeyTriggered\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage(nil) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onCaptureModeSelected(mode modeArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onCaptureModeSelected\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([modeArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

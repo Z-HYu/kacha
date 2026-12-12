@@ -15,6 +15,8 @@ public:
   kacha::ErrorOr<kacha::CapturePermission>
   CheckScreenCapturePermission() override;
   std::optional<kacha::FlutterError> OpenScreenCaptureSettings() override;
+  std::optional<kacha::FlutterError> ShowCaptureToolbar() override;
+  kacha::ErrorOr<bool> RequestAutoScrollAccess() override;
   void
   StartCaptureSession(bool from_hotkey,
                       std::function<void(kacha::ErrorOr<kacha::CaptureSession>)>
