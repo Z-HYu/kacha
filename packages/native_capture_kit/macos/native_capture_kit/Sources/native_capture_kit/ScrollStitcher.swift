@@ -36,6 +36,7 @@ final class ScrollStitcher {
   private let folder: URL
   private(set) var height = 0
   private(set) var width = 0
+  private(set) var preview: CGImage?
   private let maxPixels = 32_000_000
   init() throws {
     folder = FileManager.default.temporaryDirectory.appendingPathComponent("Kacha-stitch-\(UUID().uuidString)")
@@ -108,7 +109,17 @@ final class ScrollStitcher {
     }
     CGImageDestinationAddImage(dest, image, nil)
     guard CGImageDestinationFinalize(dest) else { throw StitchError.message("拼接缓存写入失败。") }
+    let oldHeight = height
     strips.append((url, image.height)); height += image.height
+    let ratio = min(128.0 / Double(width), 180.0 / Double(height))
+    let w = max(1, Int(Double(width) * ratio)), h = max(1, Int(Double(height) * ratio))
+    if let canvas = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+      let stripHeight = Double(image.height) / Double(height) * Double(h)
+      if let preview, oldHeight > 0 { canvas.draw(preview, in: CGRect(x: 0, y: stripHeight, width: Double(w), height: Double(h) - stripHeight)) }
+      canvas.draw(image, in: CGRect(x: 0, y: 0, width: Double(w), height: stripHeight))
+      preview = canvas.makeImage()
+    }
   }
   func finish(to url: URL) throws {
     guard width > 0, height > 0, let canvas = CGContext(data: nil, width: width, height: height,

@@ -93,6 +93,9 @@ extension NativeCaptureKitPlugin {
         self?.liveLabel?.stringValue = message
         self?.events.onLiveCaptureProgress(mode: config.mode, height: Int64(height), seconds: seconds, message: message) { _ in }
       }
+      live.preview = { [weak self] image in
+        self?.livePreview?.image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+      }
       live.interrupted = { [weak self] reason in
         guard let self, !self.finishingLive else { return }
         self.finishLiveCapture(cancel: true) { _ in }
@@ -126,7 +129,7 @@ extension NativeCaptureKitPlugin {
       border.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
       border.orderFrontRegardless(); liveWindows.append(border)
     }
-    let w: CGFloat = 520, h: CGFloat = 66
+    let w: CGFloat = 560, h: CGFloat = mode == "scroll" ? 190 : 66
     let panel = NSPanel(contentRect: CGRect(x: min(max(screen.visibleFrame.minX, rect.minX), screen.visibleFrame.maxX - w),
       y: max(screen.visibleFrame.minY, rect.minY - h - 8), width: w, height: h),
       styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -140,6 +143,13 @@ extension NativeCaptureKitPlugin {
     done.frame = CGRect(x: 334, y: 16, width: 100, height: 32); panel.contentView?.addSubview(done)
     let cancel = NSButton(title: "取消", target: self, action: #selector(cancelLive))
     cancel.frame = CGRect(x: 438, y: 16, width: 66, height: 32); panel.contentView?.addSubview(cancel)
+    if mode == "scroll" {
+      let preview = NSImageView(frame: CGRect(x: 12, y: 60, width: 128, height: 125))
+      preview.imageScaling = .scaleProportionallyUpOrDown
+      panel.contentView?.addSubview(preview); livePreview = preview
+      let hint = NSTextField(wrappingLabelWithString: "实时预览\n只向下追加新内容；向上回滚不会重复拼接。\n最多 30,000 像素高 / 3,200 万像素。")
+      hint.frame = CGRect(x: 154, y: 68, width: 380, height: 104); panel.contentView?.addSubview(hint)
+    }
     panel.orderFrontRegardless(); liveWindows.append(panel)
     if mode == "mp4" || mode == "mov" {
       let began = Date()
@@ -150,7 +160,7 @@ extension NativeCaptureKitPlugin {
   }
   func closeLiveControls() {
     liveTimer?.invalidate(); liveTimer = nil
-    liveWindows.forEach { $0.close() }; liveWindows.removeAll(); liveLabel = nil
+    liveWindows.forEach { $0.close() }; liveWindows.removeAll(); liveLabel = nil; livePreview = nil
   }
   @objc func cancelLive() { finishLiveCapture(cancel: true) { _ in } }
   @objc func saveLive() {

@@ -28,6 +28,7 @@ public final class NativeCaptureKitPlugin: NSObject, FlutterPlugin, CaptureHostA
   var liveCapture: LiveCapture?
   var liveWindows: [NSWindow] = []
   var liveLabel: NSTextField?
+  var livePreview: NSImageView?
   var finishingLive = false
   var liveTimer: Timer?
   var privacyTextures: [String: (SnapshotTexture, Int64)] = [:]

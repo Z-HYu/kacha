@@ -702,13 +702,14 @@ class _KachaHomeState extends State<KachaHome>
                           icon: const Icon(Icons.videocam_outlined),
                           label: const Text('录制 MP4'),
                         ),
-                        OutlinedButton.icon(
-                          onPressed: busy || liveMode != null
-                              ? null
-                              : () => start(action: 'mov'),
-                          icon: const Icon(Icons.movie_outlined),
-                          label: const Text('录制 MOV'),
-                        ),
+                        if (Platform.isMacOS)
+                          OutlinedButton.icon(
+                            onPressed: busy || liveMode != null
+                                ? null
+                                : () => start(action: 'mov'),
+                            icon: const Icon(Icons.movie_outlined),
+                            label: const Text('录制 MOV'),
+                          ),
                         OutlinedButton.icon(
                           onPressed: busy || liveMode != null
                               ? null

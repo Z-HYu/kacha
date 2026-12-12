@@ -96,31 +96,10 @@ class _CaptureEditorState extends State<CaptureEditor> {
       return;
     }
     editingText = true;
-    final controller = TextEditingController();
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('添加文字'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 500,
-          maxLines: 4,
-          decoration: const InputDecoration(hintText: '输入标注文字'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('添加'),
-          ),
-        ],
-      ),
+      builder: (_) => const _TextAnnotationDialog(),
     );
-    controller.dispose();
     editingText = false;
     if (!mounted) return;
     if (value != null && value.trim().isNotEmpty) {
@@ -422,13 +401,16 @@ class _CaptureEditorState extends State<CaptureEditor> {
       error = null;
     });
     try {
-      final overlay = history.items.isEmpty
+      final vectors = history.items
+          .where(
+            (a) =>
+                a.tool != AnnotationTool.mosaic &&
+                a.tool != AnnotationTool.blur,
+          )
+          .toList();
+      final overlay = vectors.isEmpty
           ? null
-          : await renderOverlay(
-              history.items,
-              crop,
-              widget.display.devicePixelRatio,
-            );
+          : await renderOverlay(vectors, crop, widget.display.devicePixelRatio);
       final path = await widget.api.exportAnnotatedImage(
         ExportRequest(
           sessionId: widget.session.sessionId,
@@ -841,6 +823,43 @@ class _CaptureEditorState extends State<CaptureEditor> {
       borderRadius: BorderRadius.circular(9),
     ),
     child: child,
+  );
+}
+
+class _TextAnnotationDialog extends StatefulWidget {
+  const _TextAnnotationDialog();
+  @override
+  State<_TextAnnotationDialog> createState() => _TextAnnotationDialogState();
+}
+
+class _TextAnnotationDialogState extends State<_TextAnnotationDialog> {
+  final controller = TextEditingController();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('添加文字'),
+    content: TextField(
+      controller: controller,
+      autofocus: true,
+      maxLength: 500,
+      maxLines: 4,
+      decoration: const InputDecoration(hintText: '输入标注文字'),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, controller.text),
+        child: const Text('添加'),
+      ),
+    ],
   );
 }
 

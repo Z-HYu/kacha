@@ -21,6 +21,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
   private var processingError: Error?
   private var stopping = false
   private var started = false
+  var preview: ((CGImage) -> Void)?
   var progress: ((Int, Double, String) -> Void)?
   var interrupted: ((String) -> Void)?
 
@@ -92,7 +93,11 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
         if Date().timeIntervalSince(lastProgress) > 0.2 {
           lastProgress = Date(); let height = stitcher?.height ?? image.height
           let seconds = Date().timeIntervalSince(began)
-          DispatchQueue.main.async { [weak self] in self?.progress?(height, seconds, message) }
+          let thumbnail = stitcher?.preview
+          DispatchQueue.main.async { [weak self] in
+            self?.progress?(height, seconds, message)
+            if let thumbnail { self?.preview?(thumbnail) }
+          }
         }
       }
     } catch {

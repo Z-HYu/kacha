@@ -37,7 +37,7 @@ add_library(${PLUGIN_NAME} SHARED
 # Apply a standard set of build settings that are configured in the
 # application-level CMakeLists.txt. This can be removed for plugins that want
 # full control over build settings.
-target_compile_features(${PLUGIN_NAME} PUBLIC cxx_std_17)
+target_compile_features(${PLUGIN_NAME} PUBLIC cxx_std_20)
 target_compile_options(${PLUGIN_NAME} PRIVATE /W4 /EHsc /utf-8)
 target_compile_definitions(${PLUGIN_NAME} PRIVATE _HAS_EXCEPTIONS=1 NOMINMAX)
 
