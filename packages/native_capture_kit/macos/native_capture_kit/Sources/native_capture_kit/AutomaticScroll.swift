@@ -12,6 +12,7 @@ final class AutomaticScroll {
   var timer: Timer?
   let pacer = AutomaticScrollPacer()
   var stopped = false
+  private(set) var completionReason: String?
   var finished: ((String) -> Void)?
   var targetIsFrontmost: () -> Bool
   init(point: CGPoint, pid: pid_t, windowID: CGWindowID, windowBounds: CGRect, viewportHeight: CGFloat) {
@@ -32,7 +33,11 @@ final class AutomaticScroll {
     timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.tick() }
   }
   func stop() { stopped = true; timer?.invalidate(); timer = nil }
-  func complete(_ reason: String) { stop(); finished?(reason) }
+  func complete(_ reason: String) {
+    completionReason = reason
+    NSLog("Kacha automatic scroll stopped: %@", reason)
+    stop(); finished?(reason)
+  }
   func tick() {
     guard !stopped else { return }
     let now = ProcessInfo.processInfo.systemUptime
@@ -64,7 +69,10 @@ final class AutomaticScroll {
     event.location = point
     event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(windowID))
     event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(windowID))
-    event.postToPid(pid)
+    event.flags = []
+    // Let WindowServer route the wheel event by its screen location. Direct
+    // PID delivery bypasses this routing and Chromium ignores those events.
+    event.post(tap: .cgSessionEventTap)
   }
   deinit { timer?.invalidate() }
 }
@@ -75,7 +83,7 @@ final class AutomaticScrollPacer {
   private var height = 0, before = 0, unchanged = 0
   private var lastChange = 0.0, began = 0.0
   private var sentAt: Double?
-  private var mismatch = false
+  private var mismatch = false, advanced = false
   func begin(now: Double) { began = now; lastChange = now }
   func observe(height: Int, mismatch: Bool, now: Double) {
     if height != self.height { lastChange = now }
@@ -87,12 +95,14 @@ final class AutomaticScrollPacer {
     if let sentAt {
       if height > before {
         if now - lastChange < 0.3 { return .wait }
-        unchanged = 0
+        unchanged = 0; advanced = true
       } else {
         if now - sentAt <= 1.3 { return .wait }
         if mismatch { return .stop("拼接未匹配，已停止并保留已截取内容。") }
         unchanged += 1
-        if unchanged >= 3 { return .stop("已到页面底部，自动滚动完成。") }
+        if unchanged >= 3 {
+          return .stop(advanced ? "已到页面底部，自动滚动完成。" : "选区内容未滚动。请确认选择了可滚动内容；已保留当前画面。")
+        }
       }
     }
     before = height; sentAt = now

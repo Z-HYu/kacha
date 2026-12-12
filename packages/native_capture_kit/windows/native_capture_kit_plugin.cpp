@@ -122,7 +122,7 @@ struct NativeCaptureKitPlugin::Impl {
   POINT scroll_point{};
   RECT scroll_bounds{};
   int scroll_height = 0, scroll_before = 0, scroll_still = 0;
-  bool scroll_waiting = false, scroll_mismatch = false;
+  bool scroll_waiting = false, scroll_mismatch = false, scroll_advanced = false;
   std::chrono::steady_clock::time_point scroll_sent{}, scroll_changed{}, scroll_began{};
   std::chrono::steady_clock::time_point last_progress{};
   JsonObject preferences;
@@ -396,6 +396,7 @@ struct NativeCaptureKitPlugin::Impl {
         if (now - scroll_changed < std::chrono::milliseconds(300))
           return;
         scroll_still = 0;
+        scroll_advanced = true;
       } else {
         if (now - scroll_sent < std::chrono::milliseconds(1300))
           return;
@@ -404,7 +405,7 @@ struct NativeCaptureKitPlugin::Impl {
           return;
         }
         if (++scroll_still >= 3) {
-          stop(L"已到页面底部，自动滚动完成");
+          stop(scroll_advanced ? L"已到页面底部，自动滚动完成" : L"选区内容未滚动，已保留当前画面");
           return;
         }
       }
@@ -1273,7 +1274,7 @@ void NativeCaptureKitPlugin::StartLiveCapture(
         throw std::runtime_error("无法读取滚动窗口位置。");
       SetForegroundWindow(i.scroll_root);
       i.scroll_height = i.scroll_before = i.scroll_still = 0;
-      i.scroll_waiting = i.scroll_mismatch = false;
+      i.scroll_waiting = i.scroll_mismatch = i.scroll_advanced = false;
       i.scroll_began = i.scroll_changed = std::chrono::steady_clock::now();
     }
     i.live->Start(monitor, crop, config.mode(), static_cast<int>(config.fps()),

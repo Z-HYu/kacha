@@ -176,8 +176,8 @@ struct WindowsLive::Impl {
       if (scroll) {
         int delta = scroll->Append(p);
         total_height = scroll->Image().height;
-        message = delta < 0 ? "未找到可靠重叠，请回滚一点后缓慢向下滚动"
-                            : "请在选区内缓慢向下滚动";
+        message = delta < 0 ? "未找到可靠重叠，正在等待稳定画面"
+                            : "正在自动滚动并拼接";
       } else if (gif) {
         gif->Append(p, static_cast<double>(now - start_time) / 10000000.0);
         message = "GIF 录制中 · 最长 60 秒";

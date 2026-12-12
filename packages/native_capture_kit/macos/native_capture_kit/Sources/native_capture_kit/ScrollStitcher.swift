@@ -89,10 +89,10 @@ final class ScrollStitcher {
       guard image.width * image.height <= maxPixels else { throw StitchError.message("选区过大，请缩小后重试。") }
       width = image.width
       try store(image); reference = frame
-      return "请在选区内缓慢向下滚动"
+      return "正在自动滚动并拼接"
     }
-    guard let delta = Self.offset(previous, frame) else { return "未找到可靠重叠，请向上回滚一点，再缓慢向下滚动" }
-    guard delta > 0 else { return delta == 0 ? "等待滚动" : "已忽略向上回滚，继续向下即可" }
+    guard let delta = Self.offset(previous, frame) else { return "未找到可靠重叠，正在等待稳定画面" }
+    guard delta > 0 else { return delta == 0 ? "等待下一段内容" : "已忽略向上回滚" }
     guard height + delta <= 30_000, width * (height + delta) <= maxPixels else {
       throw StitchError.message("已达到长图尺寸上限，请完成保存后分段截图。")
     }

@@ -13,6 +13,13 @@ import Foundation
     precondition(p.next(now: 4.1) == .step)
     if case .stop(let message) = p.next(now: 5.5) { precondition(message.contains("底部")) }
     else { fatalError("must stop after three unchanged wheel attempts") }
+    let blocked = AutomaticScrollPacer(); blocked.begin(now: 0)
+    blocked.observe(height: 700, mismatch: false, now: 0)
+    precondition(blocked.next(now: 0.1) == .step)
+    precondition(blocked.next(now: 1.5) == .step)
+    precondition(blocked.next(now: 2.9) == .step)
+    if case .stop(let message) = blocked.next(now: 4.3) { precondition(message.contains("未滚动")) }
+    else { fatalError("must not claim bottom when the target never scrolled") }
     let missing = AutomaticScrollPacer(); missing.begin(now: 1)
     if case .stop = missing.next(now: 6) {} else { fatalError("must not scroll without frames") }
     let mismatch = AutomaticScrollPacer(); mismatch.begin(now: 0)

@@ -212,6 +212,7 @@ extension NativeCaptureKitPlugin {
   func finishLiveCapture(cancel: Bool, completion: @escaping (Result<String?, Error>) -> Void) {
     guard let live = liveCapture, !finishingLive else { completion(.failure(failure("not-recording", "没有可结束的录制。"))); return }
     finishingLive = true; liveLabel?.stringValue = "正在保存…"
+    let automaticReason = automaticScroll?.completionReason
     automaticScroll?.stop()
     Task { @MainActor in
       do {
@@ -222,6 +223,7 @@ extension NativeCaptureKitPlugin {
           completion(.success(nil)); return
         }
         let panel = NSSavePanel(); panel.allowedContentTypes = [UTType(filenameExtension: url.pathExtension) ?? .data]
+        if let automaticReason { panel.message = automaticReason }
         panel.nameFieldStringValue = "Kacha-\(Int(Date().timeIntervalSince1970)).\(url.pathExtension)"
         panel.begin { [weak self] response in
           do {
