@@ -179,7 +179,7 @@ struct WindowsLive::Impl {
         message = delta < 0 ? "未找到可靠重叠，请回滚一点后缓慢向下滚动"
                             : "请在选区内缓慢向下滚动";
       } else if (gif) {
-        gif->Append(p);
+        gif->Append(p, static_cast<double>(now - start_time) / 10000000.0);
         message = "GIF 录制中 · 最长 60 秒";
       } else {
         std::vector<uint8_t> nv12(static_cast<size_t>(width) * height * 3 / 2);

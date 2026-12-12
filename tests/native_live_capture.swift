@@ -44,9 +44,12 @@ import ImageIO
     precondition(rgba(stitched) == rgba(original.cropping(to:CGRect(x:0,y:0,width:w,height:878))!), "stitch pixels must match source with no seam loss")
     let gifURL = dir.appendingPathComponent("capture.gif")
     let gif = try GIFWriter(url:gifURL,width:w,height:viewport,fps:15)
-    try gif.append(frame(0)); try gif.append(frame(83)); try gif.finish()
+    try gif.append(frame(0), presentationTime: 10); try gif.append(frame(83), presentationTime: 10.4); try gif.finish()
     let source = CGImageSourceCreateWithURL(gifURL as CFURL,nil)!
     precondition(CGImageSourceGetCount(source) == 2)
+    let properties = CGImageSourceCopyPropertiesAtIndex(source,0,nil)! as NSDictionary
+    let delay = (properties[kCGImagePropertyGIFDictionary] as! NSDictionary)[kCGImagePropertyGIFDelayTime] as! Double
+    precondition(abs(delay - 0.4) < 0.001, "GIF must preserve capture timing when frames arrive late")
     for index in 0..<2 {
       let image = CGImageSourceCreateImageAtIndex(source,index,nil)!
       precondition(image.width == w && image.height == viewport)

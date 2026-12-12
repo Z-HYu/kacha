@@ -64,13 +64,16 @@ int main() {
   assert(stitch.Image().height == previous);
   auto path = std::filesystem::temp_directory_path() / "kacha-core-test.gif";
   GifStream gif(path, 240, 480);
-  gif.Append(a);
-  gif.Append(b);
+  gif.Append(a, 10.0);
+  gif.Append(b, 10.4);
   gif.Finish();
   std::ifstream input(path, std::ios::binary);
   std::string header(6, '\0');
   input.read(header.data(), 6);
   assert(header == "GIF89a");
+  // Header + global palette + NETSCAPE extension + four GCE prefix bytes.
+  input.seekg(13 + 768 + 19 + 4);
+  assert(input.get() == 40 && input.get() == 0);
   input.seekg(-1, std::ios::end);
   assert(input.get() == 0x3B);
   input.close();

@@ -174,6 +174,8 @@ class GifStream {
   int width_, height_, frames_ = 0;
   bool finished_ = false;
   size_t bytes_ = 0;
+  std::optional<double> previous_time_, first_time_;
+  std::streampos delay_offset_{};
   void Byte(uint8_t b) {
     file_.put(static_cast<char>(b));
     ++bytes_;
@@ -207,12 +209,30 @@ public:
     for (uint8_t b : {3, 1, 0, 0, 0})
       Byte(b);
   }
-  void Append(const Pixels &p) {
+  void Append(const Pixels &p, std::optional<double> time = std::nullopt) {
     if (finished_ || frames_ >= 900 || bytes_ >= 128000000)
       throw std::runtime_error(
           "GIF reached 60 seconds or 128 MB limit; finish and save");
+    if (time && std::isfinite(*time)) {
+      if (first_time_ && *time - *first_time_ >= 60)
+        throw std::runtime_error("GIF reached 60 seconds; finish and save");
+      if (previous_time_) {
+        auto end = file_.tellp();
+        auto delay = static_cast<int>(std::clamp(
+            std::round(*time * 100) - std::round(*previous_time_ * 100), 2.0,
+            6000.0));
+        file_.seekp(delay_offset_);
+        file_.put(static_cast<char>(delay & 255));
+        file_.put(static_cast<char>((delay >> 8) & 255));
+        file_.seekp(end);
+      }
+      if (!first_time_)
+        first_time_ = time;
+      previous_time_ = time;
+    }
     for (uint8_t b : {0x21, 0xF9, 4, 0})
       Byte(b);
+    delay_offset_ = file_.tellp();
     Word(((frames_ + 1) * 100 + 7) / 15 - (frames_ * 100 + 7) / 15);
     Byte(0);
     Byte(0);

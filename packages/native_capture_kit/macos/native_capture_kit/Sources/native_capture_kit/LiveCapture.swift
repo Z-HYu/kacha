@@ -87,7 +87,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
     if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
        let status = attachments.first?[.status] as? Int, status != SCFrameStatus.complete.rawValue { return }
     let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-    if lastFrame.isValid && CMTimeGetSeconds(time - lastFrame) < (mode == "gif" ? 1.0 / 15 : 1.0 / 30) { return }
+    if lastFrame.isValid && CMTimeCompare(time, lastFrame) <= 0 { return }
     lastFrame = time
     do {
       try autoreleasepool {
@@ -95,7 +95,7 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
           CIImage(cvPixelBuffer: buffer), from: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))) else { return }
         let message: String
         if let stitcher { message = try stitcher.append(image) }
-        else { try gif?.append(image); message = "GIF 录制中 · 最长 60 秒" }
+        else { try gif?.append(image, presentationTime: time.seconds); message = "GIF 录制中 · 最长 60 秒" }
         if Date().timeIntervalSince(lastProgress) > 0.2 {
           lastProgress = Date(); let height = stitcher?.height ?? image.height
           let seconds = Date().timeIntervalSince(began)
