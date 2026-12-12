@@ -38,11 +38,17 @@ final class LiveCapture: NSObject, SCStreamOutput, SCStreamDelegate, SCRecording
       let allowed = await AVCaptureDevice.requestAccess(for: .audio)
       guard allowed else { throw ScrollStitcher.StitchError.message("麦克风未授权。可关闭麦克风选项后录制。") }
     }
-    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    // Include off-screen windows: our control panel may be in another Space
+    // during the transition out of the selection overlay.
+    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
     guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
       throw ScrollStitcher.StitchError.message("显示器已断开。")
     }
-    let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+    let ownContent = try await SCShareableContent.currentProcess
+    let ownApps = ownContent.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+    guard !ownApps.isEmpty else {
+      throw ScrollStitcher.StitchError.message("录制面板尚未就绪，请重新开始录制。")
+    }
     let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
     let config = SCStreamConfiguration()
     config.sourceRect = rect

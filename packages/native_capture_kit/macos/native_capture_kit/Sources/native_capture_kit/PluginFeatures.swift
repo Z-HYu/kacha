@@ -103,9 +103,14 @@ extension NativeCaptureKitPlugin {
       }
       Task { @MainActor in
         do {
+          // The process must own an on-screen window when SCShareableContent is
+          // queried, otherwise its application exclusion can be empty.
+          showLiveControls(rect: screenRect, screen: frame.screen, mode: config.mode)
           try await live.start(displayID: displayID, rect: rect, scale: frame.descriptor.devicePixelRatio,
             fps: Int(config.fps), systemAudio: config.systemAudio, microphone: config.microphone)
-          showLiveControls(rect: screenRect, screen: frame.screen, mode: config.mode)
+          for view in liveWindows.last?.contentView?.subviews ?? [] {
+            (view as? NSButton)?.isEnabled = true
+          }
           events.onLiveCaptureProgress(mode: config.mode, height: 0, seconds: 0, message: "采集已开始") { _ in }
           completion(.success(()))
         } catch {
@@ -141,8 +146,10 @@ extension NativeCaptureKitPlugin {
     label.frame = CGRect(x: 12, y: 22, width: 320, height: 22); label.font = .systemFont(ofSize: 12)
     panel.contentView?.addSubview(label); liveLabel = label
     let done = NSButton(title: "完成保存", target: self, action: #selector(saveLive))
+    done.isEnabled = false
     done.frame = CGRect(x: 334, y: 16, width: 100, height: 32); panel.contentView?.addSubview(done)
     let cancel = NSButton(title: "取消", target: self, action: #selector(cancelLive))
+    cancel.isEnabled = false
     cancel.frame = CGRect(x: 438, y: 16, width: 66, height: 32); panel.contentView?.addSubview(cancel)
     if mode == "scroll" {
       let preview = NSImageView(frame: CGRect(x: 12, y: 60, width: 128, height: 125))
