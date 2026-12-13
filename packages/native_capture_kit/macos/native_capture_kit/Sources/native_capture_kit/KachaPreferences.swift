@@ -14,7 +14,8 @@ struct KachaPreferences {
       "actualShortcut": shortcut ?? "",
       "aiEndpoint": defaults.string(forKey: "aiEndpoint") ?? "https://api.openai.com/v1/chat/completions",
       "aiModel": defaults.string(forKey: "aiModel") ?? "",
-      "aiKeyConfigured": !(try key()).isEmpty]
+      "aiKeyConfigured": !(try key()).isEmpty,
+      "language": defaults.string(forKey: "language") ?? "system"]
     return String(data: try JSONSerialization.data(withJSONObject: values), encoding: .utf8)!
   }
   static func key() throws -> String {

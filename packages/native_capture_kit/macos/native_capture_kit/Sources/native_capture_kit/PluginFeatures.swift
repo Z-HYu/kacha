@@ -61,12 +61,13 @@ extension NativeCaptureKitPlugin {
     Task { @MainActor in
       do {
         guard let data = json.data(using: .utf8), let values = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw failure("invalid-settings", "设置格式错误。") }
+        for key in ["autoSave", "aiEndpoint", "aiModel", "language"] { if let value = values[key] { UserDefaults.standard.set(value, forKey: key) } }
         if let value = values["shortcut"] as? String { try configureShortcut(value) }
         if let value = values["launchAtLogin"] as? Bool {
-          if value && SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
-          else if !value && SMAppService.mainApp.status != .notRegistered { try await SMAppService.mainApp.unregister() }
+          let status = SMAppService.mainApp.status
+          if value && status != .enabled { try SMAppService.mainApp.register() }
+          else if !value && (status == .enabled || status == .requiresApproval) { try await SMAppService.mainApp.unregister() }
         }
-        for key in ["autoSave", "aiEndpoint", "aiModel"] { if let value = values[key] { UserDefaults.standard.set(value, forKey: key) } }
         completion(.success(try getPreferences()))
       } catch { completion(.failure(error)) }
     }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'capture_regions.dart';
+import 'l10n.dart';
 import 'tool_theme.dart';
 import 'package:annotation_engine/annotation_engine.dart';
 import 'package:flutter/gestures.dart';
@@ -196,7 +197,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
         setState(() => redactedTexture = texture);
       }
     } catch (_) {
-      if (mounted) setState(() => error = '隐私滤镜预览失败，请撤销后重试。');
+      if (mounted) {
+        setState(() => error = AppStrings.of(context).privacyPreviewFailed);
+      }
     }
   }
 
@@ -470,17 +473,16 @@ class _CaptureEditorState extends State<CaptureEditor> {
       if (mounted) {
         if (e is PlatformException && e.code == 'auto-scroll-permission') {
           setState(() => exporting = false);
+          final s = AppStrings.of(context);
           await showToolDialog<void>(
             context: context,
             builder: (context) => AlertDialog(
-              title: const Text('允许自动滚动'),
-              content: const Text(
-                'Kacha 需要辅助功能权限才能自动滚动窗口。\n点击「前往授权」后，可直接拖动悬浮卡片中的 Kacha 图标添加到系统设置的「辅助功能」列表。',
-              ),
+              title: Text(s.allowAutoScrollTitle),
+              content: Text(s.allowAutoScrollBody),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
+                  child: Text(s.cancel),
                 ),
                 FilledButton(
                   onPressed: () async {
@@ -496,7 +498,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                       );
                     }
                   },
-                  child: const Text('前往授权'),
+                  child: Text(s.goGrant),
                 ),
               ],
             ),
@@ -1147,12 +1149,12 @@ class _CaptureEditorState extends State<CaptureEditor> {
                               );
                             });
                           },
-                          child: const SizedBox(
+                          child: SizedBox(
                             width: 18,
                             height: 22,
                             child: Tooltip(
-                              message: '拖动位置',
-                              child: Icon(
+                              message: AppStrings.of(context).dragPosition,
+                              child: const Icon(
                                 Icons.drag_indicator,
                                 size: 15,
                                 color: ToolStyle.accent,
@@ -1181,7 +1183,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                               isDense: true,
                               counterText: '',
                               filled: false,
-                              hintText: '输入文字…',
+                              hintText: AppStrings.of(context).inlineTextHint,
                               hintStyle: TextStyle(
                                 color: color.withValues(alpha: 0.55),
                                 fontSize: strokeWidth * 6,
@@ -1218,7 +1220,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
     );
   }
 
-  Widget _buildToolbar(Rect? crop) {
+  Widget _buildToolbar(Rect? crop, AppStrings s) {
     final isVideoMode = selectedAction == 'mp4' || selectedAction == 'mov';
     final isPreSelection = crop == null;
     final showModes = !isImageMode && widget.caps.liveCapture == true;
@@ -1240,21 +1242,21 @@ class _CaptureEditorState extends State<CaptureEditor> {
             if (showModes) ...[
               _modeChip(
                 Icons.crop_free,
-                '区域截图',
+                s.modeRegion,
                 selected: !liveSelection,
                 compact: !isPreSelection,
                 onTap: () => chooseMode('copy'),
               ),
               _modeChip(
                 Icons.unfold_more,
-                '长截图',
+                s.modeScroll,
                 selected: selectedAction == 'scroll',
                 compact: !isPreSelection,
                 onTap: () => chooseMode('scroll'),
               ),
               _modeChip(
                 Icons.videocam_outlined,
-                '录屏',
+                s.modeRecord,
                 selected: isVideoMode,
                 compact: !isPreSelection,
                 onTap: () =>
@@ -1262,7 +1264,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
               ),
               _modeChip(
                 Icons.gif_box_outlined,
-                'GIF',
+                s.modeGif,
                 selected: selectedAction == 'gif',
                 compact: !isPreSelection,
                 onTap: () => chooseMode('gif'),
@@ -1272,7 +1274,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
             // Before selection: only keep capture/scroll/record/GIF + cancel.
             if (isPreSelection) ...[
               if (showModes) _divider(),
-              button(Icons.close, '取消 Esc', widget.onCancel),
+              button(Icons.close, s.cancelEsc, widget.onCancel),
             ],
 
             // After selection: screenshot editing tools & actions.
@@ -1280,50 +1282,50 @@ class _CaptureEditorState extends State<CaptureEditor> {
               if (showModes) _divider(),
               button(
                 Icons.open_with,
-                '移动选区',
+                s.toolMove,
                 () => selectTool(AnnotationTool.move),
                 selected: tool == null || tool == AnnotationTool.move,
               ),
               button(
                 Icons.crop_square,
-                '方框',
+                s.toolRect,
                 () => selectTool(AnnotationTool.rectangle),
                 selected: tool == AnnotationTool.rectangle,
               ),
               button(
                 Icons.north_east,
-                '箭头',
+                s.toolArrow,
                 () => selectTool(AnnotationTool.arrow),
                 selected: tool == AnnotationTool.arrow,
               ),
               button(
                 Icons.edit_outlined,
-                '画笔',
+                s.toolPen,
                 () => selectTool(AnnotationTool.pen),
                 selected: tool == AnnotationTool.pen,
               ),
               button(
                 Icons.title,
-                '文字标注',
+                s.toolText,
                 () => selectTool(AnnotationTool.text),
                 selected: tool == AnnotationTool.text,
               ),
               button(
                 Icons.grid_on,
-                '马赛克',
+                s.toolMosaic,
                 () => selectTool(AnnotationTool.mosaic),
                 selected: tool == AnnotationTool.mosaic,
               ),
               button(
                 Icons.blur_on,
-                '模糊',
+                s.toolBlur,
                 () => selectTool(AnnotationTool.blur),
                 selected: tool == AnnotationTool.blur,
               ),
               _divider(),
               for (var i = 0; i < _strokeWidths.length; i++)
                 Tooltip(
-                  message: ['细', '中', '粗'][i],
+                  message: s.strokeLabels[i],
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14),
                     onTap: exporting
@@ -1361,7 +1363,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
               const SizedBox(width: 2),
               for (final c in _colors)
                 Tooltip(
-                  message: '标注颜色',
+                  message: s.toolColor,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: exporting
@@ -1392,37 +1394,37 @@ class _CaptureEditorState extends State<CaptureEditor> {
               if (selectedAnnotationIndex != null)
                 button(
                   Icons.delete_outline,
-                  '删除选中 Delete',
+                  s.deleteSelected,
                   _deleteSelectedAnnotation,
                 ),
+              button(Icons.undo, s.undo, history.canUndo ? history.undo : null),
+              button(Icons.redo, s.redo, history.canRedo ? history.redo : null),
               button(
-                Icons.undo,
-                '撤销 ⌘Z',
-                history.canUndo ? history.undo : null,
+                Icons.restart_alt,
+                isImageMode ? s.clearAnnotations : s.reselect,
+                reset,
               ),
-              button(
-                Icons.redo,
-                '重做 ⌘⇧Z',
-                history.canRedo ? history.redo : null,
-              ),
-              button(Icons.restart_alt, isImageMode ? '清除标注' : '重新框选', reset),
               _divider(),
               if (widget.caps.ocr)
-                button(Icons.text_fields, '提取文字', () => export('ocr')),
+                button(Icons.text_fields, s.actionOcr, () => export('ocr')),
               if (widget.caps.settings == true)
                 button(
                   Icons.auto_awesome_outlined,
-                  '询问 AI',
+                  s.actionAskAi,
                   () => export('ai'),
                 ),
               if (widget.caps.pin)
-                button(Icons.push_pin_outlined, '贴图', () => export('pin')),
+                button(
+                  Icons.push_pin_outlined,
+                  s.actionPin,
+                  () => export('pin'),
+                ),
               button(
                 Icons.download_outlined,
-                '保存 PNG ⌘S',
+                s.actionSavePng,
                 () => export('save'),
               ),
-              button(Icons.close, '取消 Esc', widget.onCancel),
+              button(Icons.close, s.cancelEsc, widget.onCancel),
               const SizedBox(width: 4),
               FilledButton.icon(
                 onPressed: exporting ? null : () => export(selectedAction),
@@ -1440,11 +1442,11 @@ class _CaptureEditorState extends State<CaptureEditor> {
                       )
                     : const Icon(Icons.check, size: 17),
                 label: Text(switch (selectedAction) {
-                  'ocr' => '提取文字',
-                  'pin' => '置顶',
-                  'ai' => '询问 AI',
-                  'save' => '保存',
-                  _ => '复制',
+                  'ocr' => s.actionOcr,
+                  'pin' => s.primaryPin,
+                  'ai' => s.actionAskAi,
+                  'save' => s.primarySave,
+                  _ => s.copy,
                 }),
               ),
             ],
@@ -1455,7 +1457,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
               if (isVideoMode) ...[
                 _optionToggle(
                   Icons.volume_up_outlined,
-                  '系统音',
+                  s.optSystemAudio,
                   recordAudio,
                   () => setState(() {
                     recordAudio = !recordAudio;
@@ -1464,7 +1466,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                 ),
                 _optionToggle(
                   Icons.mic_none_outlined,
-                  '麦克风',
+                  s.optMicrophone,
                   recordMic,
                   () => setState(() {
                     recordMic = !recordMic;
@@ -1494,8 +1496,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
                   ),
                 _divider(),
               ],
-              button(Icons.restart_alt, '重新框选', reset),
-              button(Icons.close, '取消 Esc', widget.onCancel),
+              button(Icons.restart_alt, s.reselect, reset),
+              button(Icons.close, s.cancelEsc, widget.onCancel),
               const SizedBox(width: 4),
               FilledButton.icon(
                 onPressed: exporting ? null : () => startLive(selectedAction),
@@ -1517,7 +1519,11 @@ class _CaptureEditorState extends State<CaptureEditor> {
                             : Icons.fiber_manual_record,
                         size: 16,
                       ),
-                label: Text(selectedAction == 'scroll' ? '开始自动长截图' : '开始录制'),
+                label: Text(
+                  selectedAction == 'scroll'
+                      ? s.startAutoScroll
+                      : s.startRecording,
+                ),
               ),
             ],
           ],
@@ -1624,6 +1630,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final crop = selection;
     final preview = crop == null && origin == null ? candidate : null;
     final activeRect = crop ?? (preview == null ? null : regionRect(preview));
@@ -1709,7 +1716,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                           children: [
                             if (preview != null) ...[
                               Text(
-                                regionLabel(preview),
+                                s.regionLabel(preview.kind),
                                 style: const TextStyle(
                                   color: ToolStyle.accent,
                                   fontSize: 11,
@@ -1732,9 +1739,9 @@ class _CaptureEditorState extends State<CaptureEditor> {
                               ),
                             ),
                             if (preview != null && candidates.length > 1)
-                              const Text(
-                                ' · Tab 切换',
-                                style: TextStyle(
+                              Text(
+                                s.tabSwitchHint,
+                                style: const TextStyle(
                                   color: ToolStyle.secondary,
                                   fontSize: 10,
                                 ),
@@ -1752,7 +1759,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
                     right: 12,
                     top: toolbarTop,
                     bottom: toolbarBottom,
-                    child: Center(child: _buildToolbar(crop)),
+                    child: Center(child: _buildToolbar(crop, s)),
                   ),
 
                 // Pixel loupe & HEX picker (before selection).
@@ -1778,8 +1785,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
                             const SizedBox(height: 6),
                             Text(
                               copiedHex != null
-                                  ? '已复制 $copiedHex'
-                                  : '${patch!.centerHex} · C 复制',
+                                  ? s.copiedHexLabel(copiedHex!)
+                                  : s.hexCopyHint(patch!.centerHex),
                               style: TextStyle(
                                 color: copiedHex != null
                                     ? ToolStyle.accent

@@ -1159,6 +1159,8 @@ kacha::ErrorOr<std::string> NativeCaptureKitPlugin::GetPreferences() {
                    L"https://api.openai.com/v1/chat/completions"));
     if (!p.HasKey(L"aiModel"))
       p.Insert(L"aiModel", JsonValue::CreateStringValue(L""));
+    if (!p.HasKey(L"language"))
+      p.Insert(L"language", JsonValue::CreateStringValue(L"system"));
     PCREDENTIALW cred = nullptr;
     bool exists = CredReadW(L"Kacha-AI", CRED_TYPE_GENERIC, 0, &cred) != FALSE;
     if (cred)

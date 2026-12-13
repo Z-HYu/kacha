@@ -53,17 +53,35 @@ abstract final class ToolStyle {
           disabledForegroundColor: Colors.white38,
           shape: shape,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: accent, shape: shape),
+        style: TextButton.styleFrom(
+          foregroundColor: accent,
+          shape: shape,
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
+        ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: text,
           side: const BorderSide(color: border),
           shape: shape,
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
         ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
+        ),
+      ),
+      switchTheme: const SwitchThemeData(
+        mouseCursor: WidgetStateMouseCursor.clickable,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

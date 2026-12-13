@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
 import 'ai_client.dart';
+import 'l10n.dart';
 import 'tool_theme.dart';
 
 class AiDialog extends StatefulWidget {
@@ -23,11 +24,12 @@ class AiDialog extends StatefulWidget {
 
 class _AiDialogState extends State<AiDialog> {
   final client = AiClient();
-  final prompt = TextEditingController(text: '请总结这段内容。');
+  final prompt = TextEditingController();
   final source = TextEditingController();
   Map<String, dynamic>? prefs;
   String answer = '', error = '';
   bool sending = false, image = false, loading = true, copied = false;
+  bool _promptInitialized = false;
   Timer? _copiedTimer;
   int generation = 0;
 
@@ -47,6 +49,15 @@ class _AiDialogState extends State<AiDialog> {
   void initState() {
     super.initState();
     load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_promptInitialized) {
+      _promptInitialized = true;
+      prompt.text = AppStrings.of(context).aiDefaultPrompt;
+    }
   }
 
   Future<void> load() async {
@@ -75,7 +86,7 @@ class _AiDialogState extends State<AiDialog> {
     if (mounted) setState(() => sending = false);
   }
 
-  Future<void> send() async {
+  Future<void> send(AppStrings s) async {
     final id = ++generation;
     setState(() {
       sending = true;
@@ -98,7 +109,7 @@ class _AiDialogState extends State<AiDialog> {
         setState(() => answer += text);
       }
       if (mounted && id == generation && answer.isEmpty) {
-        setState(() => error = '服务没有返回文字，请检查模型与接口是否支持流式响应。');
+        setState(() => error = s.aiEmptyResponse);
       }
     } catch (e) {
       if (mounted && id == generation) setState(() => error = e.toString());
@@ -128,133 +139,147 @@ class _AiDialogState extends State<AiDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('询问 AI'),
-    content: SizedBox(
-      width: 640,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (loading) const LinearProgressIndicator(),
-            if (!loading && prefs != null && !_isConfigured)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: ToolStyle.field,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: ToolStyle.border),
-                ),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        '尚未配置 AI 接口或模型名称，请先在设置中完成配置。',
-                        style: TextStyle(color: ToolStyle.error, fontSize: 12),
-                      ),
-                    ),
-                    if (widget.onOpenSettings != null)
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          widget.onOpenSettings!();
-                        },
-                        child: const Text('前往设置'),
-                      ),
-                  ],
-                ),
-              ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final host =
+        Uri.tryParse(prefs?['aiEndpoint'] as String? ?? '')?.host ??
+        s.aiConfiguredHostFallback;
+    return AlertDialog(
+      title: Text(s.aiDialogTitle),
+      content: SizedBox(
+        width: 640,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (loading) const LinearProgressIndicator(),
+              if (!loading && prefs != null && !_isConfigured)
                 Container(
-                  width: 96,
-                  height: 76,
-                  clipBehavior: Clip.antiAlias,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: ToolStyle.field,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: ToolStyle.border),
                   ),
-                  child: Image.file(
-                    File(widget.path),
-                    fit: BoxFit.contain,
-                    cacheWidth: 192,
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.image_outlined,
-                      color: ToolStyle.secondary,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s.aiNotConfigured,
+                          style: const TextStyle(
+                            color: ToolStyle.error,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      if (widget.onOpenSettings != null)
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            widget.onOpenSettings!();
+                          },
+                          child: Text(s.goToSettings),
+                        ),
+                    ],
+                  ),
+                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 96,
+                    height: 76,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: ToolStyle.field,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: ToolStyle.border),
+                    ),
+                    child: Image.file(
+                      File(widget.path),
+                      fit: BoxFit.contain,
+                      cacheWidth: 192,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.image_outlined,
+                        color: ToolStyle.secondary,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: prompt,
+                      maxLines: 2,
+                      decoration: InputDecoration(labelText: s.aiPromptLabel),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: source,
+                maxLines: 5,
+                decoration: InputDecoration(
+                  labelText: s.aiSourceLabel,
+                  hintText: s.aiSourceHint,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: prompt,
-                    maxLines: 2,
-                    decoration: const InputDecoration(labelText: '你想了解什么？'),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(s.aiIncludeImage),
+                value: image,
+                onChanged: sending ? null : (v) => setState(() => image = v),
+              ),
+              Text(
+                s.aiSendNotice(host),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: ToolStyle.secondary,
+                ),
+              ),
+              if (answer.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: ToolStyle.field,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: ToolStyle.border),
+                  ),
+                  child: SelectableText(answer),
+                ),
+              if (error.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    error,
+                    style: const TextStyle(color: ToolStyle.error),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: source,
-              maxLines: 5,
-              decoration: const InputDecoration(
-                labelText: '将发送的截图文字（可编辑）',
-                hintText: '未识别到文字时已自动开启发送截图图片',
-              ),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('同时发送截图图片'),
-              value: image,
-              onChanged: sending ? null : (v) => setState(() => image = v),
-            ),
-            Text(
-              '点击发送将把上方内容发送至 ${Uri.tryParse(prefs?['aiEndpoint'] as String? ?? '')?.host ?? '所配置的服务'}。',
-              style: const TextStyle(fontSize: 11, color: ToolStyle.secondary),
-            ),
-            if (answer.isNotEmpty)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(top: 14),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: ToolStyle.field,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: ToolStyle.border),
-                ),
-                child: SelectableText(answer),
-              ),
-            if (error.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Text(
-                  error,
-                  style: const TextStyle(color: ToolStyle.error),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('关闭'),
-      ),
-      if (answer.isNotEmpty)
+      actions: [
         TextButton(
-          onPressed: _copyAnswer,
-          child: Text(copied ? '已复制 ✓' : '复制回答'),
+          onPressed: () => Navigator.pop(context),
+          child: Text(s.close),
         ),
-      FilledButton(
-        onPressed: sending ? cancel : (loading || !_isConfigured ? null : send),
-        child: Text(sending ? '停止' : '发送'),
-      ),
-    ],
-  );
+        if (answer.isNotEmpty)
+          TextButton(
+            onPressed: _copyAnswer,
+            child: Text(copied ? s.copiedCheck : s.copyAnswer),
+          ),
+        FilledButton(
+          onPressed: sending
+              ? cancel
+              : (loading || !_isConfigured ? null : () => send(s)),
+          child: Text(sending ? s.stop : s.send),
+        ),
+      ],
+    );
+  }
 }

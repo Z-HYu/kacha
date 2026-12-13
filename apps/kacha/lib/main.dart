@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
-import 'capture_editor.dart';
-import 'settings_page.dart';
 import 'ai_dialog.dart';
+import 'capture_editor.dart';
+import 'l10n.dart';
+import 'settings_page.dart';
 import 'tool_theme.dart';
 
 const ink = Color(0xFF202726);
@@ -14,12 +17,43 @@ void main() {
   runApp(const KachaApp());
 }
 
-class KachaApp extends StatelessWidget {
-  const KachaApp({super.key});
+class KachaApp extends StatefulWidget {
+  const KachaApp({super.key, this.initialLocale});
+  final Locale? initialLocale;
+
+  @override
+  State<KachaApp> createState() => _KachaAppState();
+}
+
+class _KachaAppState extends State<KachaApp> {
+  Locale? _locale;
+
+  @override
+  void initState() {
+    super.initState();
+    _locale = widget.initialLocale;
+  }
+
+  void _handleLanguageChanged(String code) {
+    final next = localeFromPreference(code);
+    if (_locale != next) {
+      setState(() => _locale = next);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Kacha · 咔嚓',
+    onGenerateTitle: (context) => AppStrings.of(context).appTitle,
     debugShowCheckedModeBanner: false,
+    locale: _locale,
+    supportedLocales: AppStrings.supportedLocales,
+    localeResolutionCallback: resolveAppLocale,
+    localizationsDelegates: const [
+      AppStrings.delegate,
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
     theme: ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
@@ -28,7 +62,10 @@ class KachaApp extends StatelessWidget {
         seedColor: accent,
         surface: const Color(0xFFF7F8F5),
       ),
-      fontFamily: Platform.isMacOS ? '.AppleSystemUIFont' : null,
+      fontFamily: 'NotoSansSC',
+      fontFamilyFallback: Platform.isMacOS
+          ? const ['.AppleSystemUIFont', 'PingFang SC']
+          : const ['Microsoft YaHei', 'Segoe UI'],
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: accent,
@@ -37,16 +74,79 @@ class KachaApp extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
         ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style:
+            OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: ink,
+              iconColor: accent,
+              iconSize: 17,
+              overlayColor: const Color(0x12277B62),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+              enabledMouseCursor: SystemMouseCursors.click,
+              disabledMouseCursor: SystemMouseCursors.basic,
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return const BorderSide(color: Color(0xFFE9EDE7));
+                }
+                if (states.contains(WidgetState.hovered)) {
+                  return const BorderSide(color: Color(0xFFBDD0C3));
+                }
+                return const BorderSide(color: Color(0xFFDFE5DC));
+              }),
+            ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          enabledMouseCursor: SystemMouseCursors.click,
+          disabledMouseCursor: SystemMouseCursors.basic,
+        ),
+      ),
+      switchTheme: const SwitchThemeData(
+        mouseCursor: WidgetStateMouseCursor.clickable,
       ),
       textTheme: const TextTheme(bodyMedium: TextStyle(color: ink)),
     ),
-    home: const KachaHome(),
+    home: KachaHome(
+      onLanguageChanged: _handleLanguageChanged,
+      overrideInitialLocale: widget.initialLocale != null,
+    ),
   );
 }
 
 class KachaHome extends StatefulWidget {
-  const KachaHome({super.key});
+  const KachaHome({
+    super.key,
+    this.onLanguageChanged,
+    this.overrideInitialLocale = false,
+  });
+  final ValueChanged<String>? onLanguageChanged;
+  final bool overrideInitialLocale;
+
   @override
   State<KachaHome> createState() => _KachaHomeState();
 }
@@ -81,6 +181,18 @@ class _KachaHomeState extends State<KachaHome>
     try {
       final capabilities = await api.capabilities();
       final permission = await api.checkScreenCapturePermission();
+      if (capabilities.settings == true && !widget.overrideInitialLocale) {
+        try {
+          final prefs =
+              jsonDecode(await api.getPreferences()) as Map<String, dynamic>;
+          final lang = prefs['language'] as String?;
+          if (lang != null && mounted) {
+            widget.onLanguageChanged?.call(lang);
+          }
+        } catch (_) {
+          // Preferences may be unavailable in minimal test environments.
+        }
+      }
       if (mounted) {
         setState(() {
           caps = capabilities;
@@ -151,9 +263,10 @@ class _KachaHomeState extends State<KachaHome>
       final permission = await api.checkScreenCapturePermission();
       if (!mounted) return;
       if (permission != CapturePermission.granted) {
+        final s = AppStrings.of(context);
         setState(() {
           permissionGranted = false;
-          error = '尚未获得屏幕录制权限。请点击“开启屏幕录制权限”，可拖拽应用图标直接添加到系统设置列表。';
+          error = s.permissionMissingError;
         });
         return;
       }
@@ -256,22 +369,21 @@ class _KachaHomeState extends State<KachaHome>
         setState(() => busy = true);
         final text = await api.recognizeTextFromFile(path);
         if (!mounted) return;
+        final s = AppStrings.of(context);
         await showToolDialog<void>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('识别到的文字'),
+            title: Text(s.ocrTitle),
             content: SizedBox(
               width: 540,
               child: SingleChildScrollView(
-                child: SelectableText(
-                  text.isEmpty ? '没有识别到文字，试试更清晰的区域。' : text,
-                ),
+                child: SelectableText(text.isEmpty ? s.ocrEmpty : text),
               ),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('关闭'),
+                child: Text(s.close),
               ),
               FilledButton(
                 onPressed: text.isEmpty
@@ -280,7 +392,7 @@ class _KachaHomeState extends State<KachaHome>
                         await Clipboard.setData(ClipboardData(text: text));
                         if (context.mounted) Navigator.pop(context);
                       },
-                child: const Text('复制文字'),
+                child: Text(s.copyText),
               ),
             ],
           ),
@@ -379,41 +491,20 @@ class _KachaHomeState extends State<KachaHome>
   }
 
   Widget _navItem({
-    required IconData icon,
+    required _NavGlyph glyph,
     required String label,
     required bool selected,
     required VoidCallback onTap,
-  }) => Material(
-    color: selected ? const Color(0xFFE0E9DF) : Colors.transparent,
-    borderRadius: BorderRadius.circular(10),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              color: selected ? accent : const Color(0xFF6B746C),
-              size: 19,
-            ),
-            const SizedBox(width: 12),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? accent : ink,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+  }) => _SidebarNavButton(
+    glyph: glyph,
+    label: label,
+    selected: selected,
+    onTap: onTap,
   );
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     if (session case final current?) {
       final display = current.displays.firstWhere(
         (d) => d.displayId == activeDisplay,
@@ -482,45 +573,57 @@ class _KachaHomeState extends State<KachaHome>
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  '留住每一个灵感',
-                  style: TextStyle(
+                Text(
+                  s.tagline,
+                  style: const TextStyle(
                     color: Color(0xFF7A837B),
                     fontSize: 11,
-                    letterSpacing: 2,
+                    letterSpacing: 1.4,
                   ),
                 ),
                 const SizedBox(height: 36),
                 _navItem(
-                  icon: Icons.dashboard_outlined,
-                  label: '工作台',
+                  glyph: _NavGlyph.workspace,
+                  label: s.navDashboard,
                   selected: navIndex == 0,
                   onTap: () => setState(() => navIndex = 0),
                 ),
                 if (caps?.settings == true) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   _navItem(
-                    icon: Icons.settings_outlined,
-                    label: '设置',
+                    glyph: _NavGlyph.settings,
+                    label: s.navSettings,
                     selected: navIndex == 1,
                     onTap: () => setState(() => navIndex = 1),
                   ),
                 ],
                 const Spacer(),
-                const Icon(
-                  Icons.shield_outlined,
-                  size: 20,
-                  color: Color(0xFF7A837B),
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CustomPaint(
+                    painter: _NavIconPainter(
+                      glyph: _NavGlyph.shield,
+                      color: Color(0xFF7A837B),
+                      selected: false,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  '你的屏幕，只属于你',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                Text(
+                  s.privacyHeading,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  '截图与文字识别均在本机处理',
-                  style: TextStyle(fontSize: 10, color: Color(0xFF7A837B)),
+                Text(
+                  s.privacySubtitle,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: Color(0xFF7A837B),
+                  ),
                 ),
                 const SizedBox(height: 24),
                 const Text(
@@ -536,24 +639,28 @@ class _KachaHomeState extends State<KachaHome>
           ),
           Expanded(
             child: navIndex == 1 && caps?.settings == true
-                ? SettingsView(api: api, onChanged: _load)
-                : _buildDashboard(),
+                ? SettingsView(
+                    api: api,
+                    onChanged: _load,
+                    onLanguageChanged: widget.onLanguageChanged,
+                  )
+                : _buildDashboard(s),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDashboard() => SingleChildScrollView(
+  Widget _buildDashboard(AppStrings s) => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(38, 38, 38, 30),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Text(
-              '工作台',
-              style: TextStyle(fontSize: 13, color: Color(0xFF798276)),
+            Text(
+              s.navDashboard,
+              style: const TextStyle(fontSize: 13, color: Color(0xFF798276)),
             ),
             const Spacer(),
             Container(
@@ -563,25 +670,25 @@ class _KachaHomeState extends State<KachaHome>
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Text(
-                Platform.isMacOS ? '●  macOS 原生捕获' : '●  Windows 原生捕获',
+                Platform.isMacOS ? s.nativeCaptureMac : s.nativeCaptureWin,
                 style: const TextStyle(fontSize: 10, color: accent),
               ),
             ),
           ],
         ),
         const SizedBox(height: 30),
-        const Text(
-          '好想法，咔嚓一下。',
-          style: TextStyle(
+        Text(
+          s.heroTitle,
+          style: const TextStyle(
             fontSize: 32,
             fontWeight: FontWeight.w700,
-            letterSpacing: -1.2,
+            letterSpacing: -1.0,
           ),
         ),
         const SizedBox(height: 10),
-        const Text(
-          '截取、标注、分享。把眼前的精彩留下来。',
-          style: TextStyle(color: Color(0xFF788175), fontSize: 13),
+        Text(
+          s.heroSubtitle,
+          style: const TextStyle(color: Color(0xFF788175), fontSize: 13),
         ),
         const SizedBox(height: 26),
         Container(
@@ -598,17 +705,20 @@ class _KachaHomeState extends State<KachaHome>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      '随手一截，清晰如初',
-                      style: TextStyle(
+                    Text(
+                      s.cardTitle,
+                      style: const TextStyle(
                         fontSize: 21,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 9),
-                    const Text(
-                      '自由框选屏幕区域，支持自动识别、原位文字标注与原生像素马赛克。',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF6C7B62)),
+                    Text(
+                      s.cardSubtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF6C7B62),
+                      ),
                     ),
                     const SizedBox(height: 24),
                     FilledButton.icon(
@@ -622,15 +732,13 @@ class _KachaHomeState extends State<KachaHome>
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.add, size: 19),
-                      label: Text(busy ? '正在处理…' : '开始截图'),
+                      label: Text(busy ? s.processing : s.startCapture),
                     ),
                     const SizedBox(height: 12),
                     Text(
                       Platform.isMacOS
-                          ? (caps?.captureShortcut == null
-                                ? '快捷键已被占用，可在左侧「设置」切换或使用菜单栏截图'
-                                : '也可以按  ${caps!.captureShortcut}  随时唤起')
-                          : '快捷键：${caps?.captureShortcut ?? '使用托盘截图'}',
+                          ? s.shortcutHintMac(caps?.captureShortcut)
+                          : s.shortcutHintWin(caps?.captureShortcut),
                       style: const TextStyle(
                         fontSize: 11,
                         color: Color(0xFF7C8872),
@@ -689,9 +797,9 @@ class _KachaHomeState extends State<KachaHome>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          '需要屏幕录制权限',
-                          style: TextStyle(
+                        Text(
+                          s.permissionCardTitle,
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -699,8 +807,8 @@ class _KachaHomeState extends State<KachaHome>
                         const SizedBox(height: 4),
                         Text(
                           Platform.isMacOS
-                              ? '打开系统设置后，可直接拖动悬浮卡片中的 Kacha 图标到「录屏与系统录音」列表完成添加。授权后如系统提示，请重启应用。'
-                              : '截屏需要屏幕录制权限。授权后，请按系统提示退出并重开本应用。',
+                              ? s.permissionCardBodyMac
+                              : s.permissionCardBodyOther,
                           style: TextStyle(
                             color: Colors.grey.shade700,
                             fontSize: 12,
@@ -714,7 +822,7 @@ class _KachaHomeState extends State<KachaHome>
                     OutlinedButton.icon(
                       onPressed: busy ? null : () => api.revealCurrentApp(),
                       icon: const Icon(Icons.folder_open_outlined, size: 16),
-                      label: const Text('在 Finder 显示'),
+                      label: Text(s.revealInFinder),
                     ),
                   const SizedBox(width: 8),
                   FilledButton(
@@ -725,7 +833,7 @@ class _KachaHomeState extends State<KachaHome>
                         vertical: 14,
                       ),
                     ),
-                    child: const Text('开启屏幕录制权限'),
+                    child: Text(s.grantScreenPermission),
                   ),
                 ],
               ),
@@ -737,8 +845,8 @@ class _KachaHomeState extends State<KachaHome>
             Expanded(
               child: _Feature(
                 icon: Icons.text_fields_rounded,
-                title: '提取文字',
-                subtitle: '中英识别 · 本地完成',
+                title: s.featureOcrTitle,
+                subtitle: s.featureOcrSubtitle,
                 onTap: caps?.ocr == true && !busy
                     ? () => start(action: 'ocr')
                     : null,
@@ -748,8 +856,8 @@ class _KachaHomeState extends State<KachaHome>
             Expanded(
               child: _Feature(
                 icon: Icons.push_pin_outlined,
-                title: '置顶贴图',
-                subtitle: '无边框悬浮 · 滚轮缩放',
+                title: s.featurePinTitle,
+                subtitle: s.featurePinSubtitle,
                 onTap: caps?.pin == true && !busy
                     ? () => start(action: 'pin')
                     : null,
@@ -759,8 +867,8 @@ class _KachaHomeState extends State<KachaHome>
             Expanded(
               child: _Feature(
                 icon: Icons.auto_awesome_outlined,
-                title: '截图询问 AI',
-                subtitle: 'OCR 优先 · 明确确认再发',
+                title: s.featureAiTitle,
+                subtitle: s.featureAiSubtitle,
                 onTap: caps?.settings == true && !busy && liveMode == null
                     ? () => start(action: 'ai')
                     : null,
@@ -779,14 +887,14 @@ class _KachaHomeState extends State<KachaHome>
                     ? null
                     : () => start(action: 'scroll'),
                 icon: const Icon(Icons.unfold_more),
-                label: const Text('自动长截图'),
+                label: Text(s.actionAutoScroll),
               ),
               OutlinedButton.icon(
                 onPressed: busy || liveMode != null
                     ? null
                     : () => start(action: 'mp4'),
                 icon: const Icon(Icons.videocam_outlined),
-                label: const Text('录制 MP4'),
+                label: Text(s.actionRecordMp4),
               ),
               if (Platform.isMacOS)
                 OutlinedButton.icon(
@@ -794,14 +902,14 @@ class _KachaHomeState extends State<KachaHome>
                       ? null
                       : () => start(action: 'mov'),
                   icon: const Icon(Icons.movie_outlined),
-                  label: const Text('录制 MOV'),
+                  label: Text(s.actionRecordMov),
                 ),
               OutlinedButton.icon(
                 onPressed: busy || liveMode != null
                     ? null
                     : () => start(action: 'gif'),
                 icon: const Icon(Icons.gif_box_outlined),
-                label: const Text('录制 GIF'),
+                label: Text(s.actionRecordGif),
               ),
             ],
           ),
@@ -813,7 +921,7 @@ class _KachaHomeState extends State<KachaHome>
                 title: Text(liveMessage),
                 trailing: TextButton(
                   onPressed: () => api.finishLiveCapture(false),
-                  child: const Text('完成'),
+                  child: Text(s.finishAction),
                 ),
               ),
             ),
@@ -824,7 +932,7 @@ class _KachaHomeState extends State<KachaHome>
             leading: const Icon(Icons.movie_outlined),
             title: Text(path.split(Platform.pathSeparator).last),
             trailing: IconButton(
-              tooltip: '在文件夹中显示',
+              tooltip: s.showInFolder,
               icon: const Icon(Icons.folder_open),
               onPressed: () => api.revealFile(path),
             ),
@@ -832,18 +940,18 @@ class _KachaHomeState extends State<KachaHome>
         const SizedBox(height: 26),
         Row(
           children: [
-            const Text(
-              '本次截图',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            Text(
+              s.recentTitle,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
             ),
             const SizedBox(width: 8),
-            const Text(
-              '点击卡片可重新标注',
-              style: TextStyle(fontSize: 11, color: Color(0xFF8A9284)),
+            Text(
+              s.recentHint,
+              style: const TextStyle(fontSize: 11, color: Color(0xFF8A9284)),
             ),
             const Spacer(),
             Text(
-              '${recent.length} 个片段',
+              s.recentCount(recent.length),
               style: const TextStyle(fontSize: 11, color: Color(0xFF8A9284)),
             ),
           ],
@@ -857,17 +965,20 @@ class _KachaHomeState extends State<KachaHome>
               border: Border.all(color: const Color(0xFFE1E5DC)),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Column(
+            child: Column(
               children: [
-                Icon(
+                const Icon(
                   Icons.photo_library_outlined,
                   color: Color(0xFFABB4A1),
                   size: 27,
                 ),
-                SizedBox(height: 10),
+                const SizedBox(height: 10),
                 Text(
-                  '还没有截图，从一个灵感开始吧',
-                  style: TextStyle(color: Color(0xFF939B8C), fontSize: 12),
+                  s.recentEmpty,
+                  style: const TextStyle(
+                    color: Color(0xFF939B8C),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -880,6 +991,7 @@ class _KachaHomeState extends State<KachaHome>
                 .map(
                   (p) => _RecentCard(
                     path: p,
+                    strings: s,
                     onEdit: () => _openImageForEdit(p),
                     onCopy: () => api.copyImageFile(p),
                     onPin: () => api.createPinWindow(p, 2, null),
@@ -897,6 +1009,7 @@ class _KachaHomeState extends State<KachaHome>
 class _RecentCard extends StatelessWidget {
   const _RecentCard({
     required this.path,
+    required this.strings,
     required this.onEdit,
     required this.onCopy,
     required this.onPin,
@@ -904,6 +1017,7 @@ class _RecentCard extends StatelessWidget {
     required this.onRemove,
   });
   final String path;
+  final AppStrings strings;
   final VoidCallback onEdit, onCopy, onPin, onReveal, onRemove;
 
   @override
@@ -927,8 +1041,11 @@ class _RecentCard extends StatelessWidget {
               File(path),
               fit: BoxFit.contain,
               cacheWidth: 344,
-              errorBuilder: (_, _, _) => const Center(
-                child: Text('文件已移动', style: TextStyle(fontSize: 11)),
+              errorBuilder: (_, _, _) => Center(
+                child: Text(
+                  strings.fileMoved,
+                  style: const TextStyle(fontSize: 11),
+                ),
               ),
             ),
           ),
@@ -942,11 +1059,15 @@ class _RecentCard extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _miniAction(Icons.edit_outlined, '重新标注', onEdit),
-              _miniAction(Icons.copy_outlined, '复制', onCopy),
-              _miniAction(Icons.push_pin_outlined, '贴图', onPin),
-              _miniAction(Icons.folder_open_outlined, '显示文件', onReveal),
-              _miniAction(Icons.close, '移除', onRemove),
+              _miniAction(Icons.edit_outlined, strings.reannotate, onEdit),
+              _miniAction(Icons.copy_outlined, strings.copy, onCopy),
+              _miniAction(Icons.push_pin_outlined, strings.pin, onPin),
+              _miniAction(
+                Icons.folder_open_outlined,
+                strings.revealFile,
+                onReveal,
+              ),
+              _miniAction(Icons.close, strings.remove, onRemove),
             ],
           ),
         ),
@@ -1070,4 +1191,201 @@ class _CaptureIllustration extends StatelessWidget {
       ),
     ),
   );
+}
+
+enum _NavGlyph { workspace, settings, shield }
+
+class _SidebarNavButton extends StatefulWidget {
+  const _SidebarNavButton({
+    required this.glyph,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _NavGlyph glyph;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_SidebarNavButton> createState() => _SidebarNavButtonState();
+}
+
+class _SidebarNavButtonState extends State<_SidebarNavButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = widget.selected ? accent : const Color(0xFF5D6760);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 130),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? const Color(0xFFDFEAE2)
+                : (_hovered
+                      ? const Color(0xFFE5EBE3)
+                      : const Color(0x00E5EBE3)),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CustomPaint(
+                  painter: _NavIconPainter(
+                    glyph: widget.glyph,
+                    color: fg,
+                    selected: widget.selected,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: widget.selected ? accent : ink,
+                    fontWeight: widget.selected
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavIconPainter extends CustomPainter {
+  const _NavIconPainter({
+    required this.glyph,
+    required this.color,
+    required this.selected,
+  });
+
+  final _NavGlyph glyph;
+  final Color color;
+  final bool selected;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 18.0;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.55 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()
+      ..color = color.withValues(alpha: 0.16)
+      ..style = PaintingStyle.fill;
+
+    switch (glyph) {
+      case _NavGlyph.workspace:
+        final tiles = [
+          RRect.fromLTRBR(
+            2.2 * s,
+            2.2 * s,
+            7.8 * s,
+            7.8 * s,
+            Radius.circular(1.7 * s),
+          ),
+          RRect.fromLTRBR(
+            10.2 * s,
+            2.2 * s,
+            15.8 * s,
+            7.8 * s,
+            Radius.circular(1.7 * s),
+          ),
+          RRect.fromLTRBR(
+            2.2 * s,
+            10.2 * s,
+            7.8 * s,
+            15.8 * s,
+            Radius.circular(1.7 * s),
+          ),
+          RRect.fromLTRBR(
+            10.2 * s,
+            10.2 * s,
+            15.8 * s,
+            15.8 * s,
+            Radius.circular(1.7 * s),
+          ),
+        ];
+        for (final r in tiles) {
+          if (selected) canvas.drawRRect(r, fill);
+          canvas.drawRRect(r, stroke);
+        }
+      case _NavGlyph.settings:
+        const y1 = 5.75;
+        const y2 = 12.25;
+        const r = 2.4;
+        // Top track + right knob
+        canvas.drawLine(
+          Offset(2.2 * s, y1 * s),
+          Offset((11.3 - r) * s, y1 * s),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset((11.3 + r) * s, y1 * s),
+          Offset(15.8 * s, y1 * s),
+          stroke,
+        );
+        // Bottom track + left knob
+        canvas.drawLine(
+          Offset(2.2 * s, y2 * s),
+          Offset((6.7 - r) * s, y2 * s),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset((6.7 + r) * s, y2 * s),
+          Offset(15.8 * s, y2 * s),
+          stroke,
+        );
+        final c1 = Offset(11.3 * s, y1 * s);
+        final c2 = Offset(6.7 * s, y2 * s);
+        if (selected) {
+          canvas.drawCircle(c1, r * s, fill);
+          canvas.drawCircle(c2, r * s, fill);
+        }
+        canvas.drawCircle(c1, r * s, stroke);
+        canvas.drawCircle(c2, r * s, stroke);
+      case _NavGlyph.shield:
+        final path = Path()
+          ..moveTo(9.0 * s, 2.1 * s)
+          ..lineTo(14.7 * s, 4.2 * s)
+          ..lineTo(14.7 * s, 8.7 * s)
+          ..cubicTo(14.7 * s, 12.2 * s, 12.2 * s, 14.7 * s, 9.0 * s, 15.9 * s)
+          ..cubicTo(5.8 * s, 14.7 * s, 3.3 * s, 12.2 * s, 3.3 * s, 8.7 * s)
+          ..lineTo(3.3 * s, 4.2 * s)
+          ..close();
+        canvas.drawPath(path, stroke);
+        final check = Path()
+          ..moveTo(6.6 * s, 8.9 * s)
+          ..lineTo(8.3 * s, 10.6 * s)
+          ..lineTo(11.5 * s, 7.3 * s);
+        canvas.drawPath(check, stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_NavIconPainter old) =>
+      old.glyph != glyph || old.color != color || old.selected != selected;
 }

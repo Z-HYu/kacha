@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +37,8 @@ void main() {
       'showPermissionDragHelper',
       'endCaptureSession',
       'editImage',
+      'getPreferences',
+      'updatePreferences',
     ]) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMessageHandler(
@@ -58,7 +61,7 @@ void main() {
       attempts++;
       return ['capture-denied', '屏幕录制授权被取消', null];
     });
-    await tester.pumpWidget(const KachaApp());
+    await tester.pumpWidget(const KachaApp(initialLocale: Locale('zh')));
     await tester.pumpAndSettle();
     expect(find.text('好想法，咔嚓一下。'), findsOneWidget);
     await tester.tap(find.text('开始截图'));
@@ -87,7 +90,7 @@ void main() {
       return <Object?>[];
     });
     reply('showPermissionDragHelper', (_) => <Object?>[]);
-    await tester.pumpWidget(const KachaApp());
+    await tester.pumpWidget(const KachaApp(initialLocale: Locale('zh')));
     await tester.pumpAndSettle();
     for (var i = 0; i < 3; i++) {
       // Exercise the same generated reverse channel used by the Carbon hotkey.
@@ -157,7 +160,7 @@ void main() {
         ends++;
         return <Object?>[];
       });
-      await tester.pumpWidget(const KachaApp());
+      await tester.pumpWidget(const KachaApp(initialLocale: Locale('zh')));
       await tester.pumpAndSettle();
       Future<ByteData?>
       hotkey() => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
@@ -196,7 +199,7 @@ void main() {
       'capabilities',
       (_) => [CaptureCapabilities(screenshot: false, ocr: false, pin: false)],
     );
-    await tester.pumpWidget(const KachaApp());
+    await tester.pumpWidget(const KachaApp(initialLocale: Locale('zh')));
     await tester.pumpAndSettle();
     final button = tester.widget<FilledButton>(
       find.ancestor(of: find.text('开始截图'), matching: find.byType(FilledButton)),
@@ -234,7 +237,7 @@ void main() {
           ),
         ];
       });
-      await tester.pumpWidget(const KachaApp());
+      await tester.pumpWidget(const KachaApp(initialLocale: Locale('zh')));
       await tester.pumpAndSettle();
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureCompleted',
@@ -252,4 +255,61 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('i18n supports English locale and switches live in Settings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    reply(
+      'capabilities',
+      (_) => [
+        CaptureCapabilities(
+          screenshot: true,
+          ocr: true,
+          pin: true,
+          settings: true,
+        ),
+      ],
+    );
+    reply('checkScreenCapturePermission', (_) => [CapturePermission.granted]);
+    var prefs = <String, dynamic>{
+      'shortcut': 'cmdShiftA',
+      'actualShortcut': '⌘ ⇧ A',
+      'autoSave': false,
+      'autoSavePath': '',
+      'launchAtLogin': false,
+      'loginApprovalRequired': false,
+      'aiEndpoint': '',
+      'aiModel': '',
+      'aiKeyConfigured': false,
+      'language': 'system',
+    };
+    reply('getPreferences', (_) => [jsonEncode(prefs)]);
+    reply('updatePreferences', (args) {
+      prefs =
+          jsonDecode((args as List).first as String) as Map<String, dynamic>;
+      return [jsonEncode(prefs)];
+    });
+
+    await tester.pumpWidget(const KachaApp(initialLocale: Locale('en')));
+    await tester.pumpAndSettle();
+    expect(find.text('Great ideas, in a snap.'), findsOneWidget);
+    expect(find.text('Start Capture'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Language'), findsOneWidget);
+    await tester.tap(find.text('简体中文'));
+    await tester.pumpAndSettle();
+    expect(prefs['language'], 'zh');
+    expect(find.text('界面语言'), findsOneWidget);
+
+    await tester.tap(find.text('工作台'));
+    await tester.pumpAndSettle();
+    expect(find.text('好想法，咔嚓一下。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
