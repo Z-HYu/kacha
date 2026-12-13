@@ -55,4 +55,39 @@ void main() {
       codec.dispose();
     },
   );
+  test(
+    'hitTest, translated, replaceAt and removeAt support full undo/redo',
+    () {
+      final rect = Annotation(
+        tool: AnnotationTool.rectangle,
+        points: [const Offset(10, 10), const Offset(110, 110)],
+      );
+      expect(rect.hitTest(const Offset(10, 50)), isTrue);
+      expect(rect.hitTest(const Offset(60, 60)), isFalse);
+
+      final arrow = Annotation(
+        tool: AnnotationTool.arrow,
+        points: [const Offset(20, 20), const Offset(120, 20)],
+      );
+      expect(arrow.hitTest(const Offset(70, 22)), isTrue);
+      expect(arrow.hitTest(const Offset(70, 50)), isFalse);
+
+      final history = AnnotationHistory();
+      history.add(rect);
+      history.add(arrow);
+      history.replaceAt(0, rect.translated(const Offset(25, 15)));
+      expect(history.items[0].points.first, const Offset(35, 25));
+      history.removeAt(0);
+      expect(history.items.length, 1);
+      expect(history.items.single.tool, AnnotationTool.arrow);
+      history.undo();
+      expect(history.items.length, 2);
+      expect(history.items[0].points.first, const Offset(35, 25));
+      history.undo();
+      expect(history.items[0].points.first, const Offset(10, 10));
+      history.redo();
+      expect(history.items[0].points.first, const Offset(35, 25));
+      history.dispose();
+    },
+  );
 }

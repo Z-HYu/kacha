@@ -19,19 +19,120 @@ class Annotation {
   final double width;
   final String text;
 
+  Annotation copyWith({
+    List<Offset>? points,
+    Color? color,
+    double? width,
+    String? text,
+  }) => Annotation(
+    tool: tool,
+    points: points ?? this.points,
+    color: color ?? this.color,
+    width: width ?? this.width,
+    text: text ?? this.text,
+  );
+
+  Annotation translated(Offset delta) =>
+      copyWith(points: [for (final p in points) p + delta]);
+
+  TextPainter _buildTextPainter() => TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        color: color,
+        fontSize: width * 6,
+        fontWeight: FontWeight.w600,
+        height: 1.25,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout(maxWidth: 1000);
+
+  Rect bounds() {
+    if (points.isEmpty) return Rect.zero;
+    if (tool == AnnotationTool.text) {
+      final painter = _buildTextPainter();
+      final size = painter.size;
+      painter.dispose();
+      return Rect.fromLTWH(
+        points.first.dx,
+        points.first.dy,
+        math.max(16, size.width),
+        math.max(width * 6 * 1.25, size.height),
+      );
+    }
+    if (points.length == 1) {
+      return Rect.fromCenter(center: points.first, width: 2, height: 2);
+    }
+    if (tool == AnnotationTool.pen) {
+      double minX = points.first.dx, maxX = points.first.dx;
+      double minY = points.first.dy, maxY = points.first.dy;
+      for (final p in points.skip(1)) {
+        if (p.dx < minX) minX = p.dx;
+        if (p.dx > maxX) maxX = p.dx;
+        if (p.dy < minY) minY = p.dy;
+        if (p.dy > maxY) maxY = p.dy;
+      }
+      return Rect.fromLTRB(minX, minY, maxX, maxY);
+    }
+    return Rect.fromPoints(points.first, points.last);
+  }
+
+  static double _distanceToSegment(Offset p, Offset a, Offset b) {
+    final ab = b - a;
+    final lenSq = ab.dx * ab.dx + ab.dy * ab.dy;
+    if (lenSq < 1e-6) return (p - a).distance;
+    final t = (((p.dx - a.dx) * ab.dx) + ((p.dy - a.dy) * ab.dy)) / lenSq;
+    final clamped = t.clamp(0.0, 1.0);
+    final proj = Offset(a.dx + ab.dx * clamped, a.dy + ab.dy * clamped);
+    return (p - proj).distance;
+  }
+
+  bool hitTest(Offset point, {double tolerance = 9}) {
+    if (points.isEmpty) return false;
+    final tol = math.max(tolerance, width + 4);
+    switch (tool) {
+      case AnnotationTool.text:
+      case AnnotationTool.mosaic:
+      case AnnotationTool.blur:
+        return bounds().inflate(6).contains(point);
+      case AnnotationTool.rectangle:
+        final rect = bounds();
+        if (rect.width <= tol * 2 || rect.height <= tol * 2) {
+          return rect.inflate(tol).contains(point);
+        }
+        return rect.inflate(tol).contains(point) &&
+            !rect.deflate(tol).contains(point);
+      case AnnotationTool.arrow:
+        if (points.length < 2) return false;
+        final a = points.first, b = points.last;
+        if (_distanceToSegment(point, a, b) <= tol) return true;
+        final angle = math.atan2(b.dy - a.dy, b.dx - a.dx);
+        final head = math.min(16.0, (b - a).distance * .4);
+        for (final delta in [-.5, .5]) {
+          final wing =
+              b -
+              Offset(math.cos(angle + delta), math.sin(angle + delta)) * head;
+          if (_distanceToSegment(point, b, wing) <= tol) return true;
+        }
+        return false;
+      case AnnotationTool.pen:
+        if (points.length < 2) return false;
+        if (!bounds().inflate(tol).contains(point)) return false;
+        for (var i = 0; i < points.length - 1; i++) {
+          if (_distanceToSegment(point, points[i], points[i + 1]) <= tol) {
+            return true;
+          }
+        }
+        return false;
+      case AnnotationTool.move:
+        return false;
+    }
+  }
+
   void paint(Canvas canvas) {
     if (tool == AnnotationTool.text && points.isNotEmpty) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            color: color,
-            fontSize: width * 6,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: 1000);
+      final painter = _buildTextPainter();
       painter.paint(canvas, points.first);
       painter.dispose();
       return;
@@ -75,34 +176,54 @@ class Annotation {
 }
 
 class AnnotationHistory extends ChangeNotifier {
-  final List<Annotation> _items = [];
-  final List<Annotation> _redo = [];
+  List<Annotation> _items = [];
+  final List<List<Annotation>> _undoStack = [];
+  final List<List<Annotation>> _redoStack = [];
+
   List<Annotation> get items => List.unmodifiable(_items);
-  bool get canUndo => _items.isNotEmpty;
-  bool get canRedo => _redo.isNotEmpty;
-  void add(Annotation item) {
-    _items.add(item);
-    _redo.clear();
+  bool get canUndo => _undoStack.isNotEmpty;
+  bool get canRedo => _redoStack.isNotEmpty;
+
+  void _commit(List<Annotation> next) {
+    _undoStack.add(_items);
+    _items = List.unmodifiable(next);
+    _redoStack.clear();
     notifyListeners();
   }
 
+  void add(Annotation item) => _commit([..._items, item]);
+
+  void replaceAt(int index, Annotation item) {
+    if (index < 0 || index >= _items.length) return;
+    final next = List<Annotation>.of(_items);
+    next[index] = item;
+    _commit(next);
+  }
+
+  void removeAt(int index) {
+    if (index < 0 || index >= _items.length) return;
+    final next = List<Annotation>.of(_items)..removeAt(index);
+    _commit(next);
+  }
+
   void undo() {
-    if (canUndo) {
-      _redo.add(_items.removeLast());
-      notifyListeners();
-    }
+    if (!canUndo) return;
+    _redoStack.add(_items);
+    _items = _undoStack.removeLast();
+    notifyListeners();
   }
 
   void redo() {
-    if (canRedo) {
-      _items.add(_redo.removeLast());
-      notifyListeners();
-    }
+    if (!canRedo) return;
+    _undoStack.add(_items);
+    _items = _redoStack.removeLast();
+    notifyListeners();
   }
 
   void clear() {
-    _items.clear();
-    _redo.clear();
+    _items = [];
+    _undoStack.clear();
+    _redoStack.clear();
     notifyListeners();
   }
 }

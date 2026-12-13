@@ -58,7 +58,7 @@ void main() {
             liveCapture: true,
           ),
           onCancel: onCancel ?? () async {},
-          onComplete: (_, _, _) async {},
+          onComplete: (_, _, _, _) async {},
         ),
       ),
     );
@@ -125,6 +125,10 @@ void main() {
       await editor(tester);
       await tester.tap(find.byTooltip('长截图'));
       await tester.pumpAndSettle();
+      // Switching mode after selection keeps the region for confirmation.
+      expect(config, isNull);
+      await tester.tap(find.text('开始自动长截图'));
+      await tester.pumpAndSettle();
       expect(config!.rect, [100, 100, 400, 300]);
       expect(config!.mode, 'scroll');
       expect(config!.systemAudio, false);
@@ -137,6 +141,7 @@ void main() {
     'automatic scroll selection is focused and requests access only on confirmation',
     (tester) async {
       var requests = 0;
+      var dragHelpers = 0;
       var cancelled = false;
       reply(
         'startLiveCapture',
@@ -146,6 +151,11 @@ void main() {
         expect(cancelled, isTrue);
         requests++;
         return [false];
+      });
+      reply('showPermissionDragHelper', (args) {
+        expect(args, ['accessibility']);
+        dragHelpers++;
+        return <Object?>[];
       });
       await editor(
         tester,
@@ -169,11 +179,12 @@ void main() {
       await tester.tap(find.text('前往授权'));
       await tester.pumpAndSettle();
       expect(requests, 1);
+      expect(dragHelpers, 1);
       expect(tester.takeException(), isNull);
     },
   );
   testWidgets(
-    'text annotation dialog does not let Enter export the screenshot',
+    'inline text annotation inserts an on-canvas field and Enter does not export',
     (tester) async {
       var exports = 0;
       reply('exportAnnotatedImage', (_) {
@@ -182,15 +193,131 @@ void main() {
       });
       await editor(tester);
       await tester.tap(find.byTooltip('文字标注'));
+      await tester.pumpAndSettle();
       await tester.tapAt(const Offset(180, 180));
       await tester.pumpAndSettle();
+      // Inline TextField appears directly on canvas (no AlertDialog).
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
       await tester.enterText(find.byType(TextField), '测试标注');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(exports, 0);
-      await tester.tap(find.text('添加'));
+      // Clicking outside commits the inline text into annotation history.
+      await tester.tapAt(const Offset(350, 350));
       await tester.pumpAndSettle();
       expect(find.byTooltip('撤销 ⌘Z'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'image edit mode auto-selects full image and exposes annotation tools immediately',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final display = DisplaySnapshot(
+        displayId: 'image',
+        textureId: 2,
+        logicalX: 0,
+        logicalY: 0,
+        logicalWidth: 600,
+        logicalHeight: 1600,
+        devicePixelRatio: 2,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CaptureEditor(
+            api: CaptureHostApi(),
+            session: CaptureSession(
+              sessionId: 'img-edit',
+              activeDisplayId: 'image',
+              displays: [display],
+            ),
+            display: display,
+            initialAction: 'copy',
+            caps: CaptureCapabilities(
+              screenshot: true,
+              ocr: true,
+              pin: true,
+              liveCapture: true,
+              settings: true,
+            ),
+            onCancel: () async {},
+            onComplete: (_, _, _, _) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('画笔'), findsOneWidget);
+      expect(find.byTooltip('文字标注'), findsOneWidget);
+      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
+      expect(find.text('复制'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'committed annotations can be selected, moved, re-edited inline, and deleted with Delete',
+    (tester) async {
+      await editor(tester);
+      // Draw a rectangle inside selection (100,100)-(500,400).
+      await tester.tap(find.byTooltip('方框'));
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(160, 160), const Offset(100, 80));
+      await tester.pumpAndSettle();
+
+      // Switch to move/select mode by tapping 移动选区.
+      await tester.tap(find.byTooltip('移动选区'));
+      await tester.pumpAndSettle();
+
+      // Tap rectangle top edge to select it -> delete button appears.
+      await tester.tapAt(const Offset(210, 160));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('删除选中 Delete'), findsOneWidget);
+
+      // Drag the selected rectangle by (+40, +30).
+      await tester.dragFrom(const Offset(210, 160), const Offset(40, 30));
+      await tester.pumpAndSettle();
+
+      // Press Delete to remove only the selected annotation.
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('删除选中 Delete'), findsNothing);
+
+      // Add a text annotation, then tap it again to re-edit inline.
+      await tester.tap(find.byTooltip('文字标注'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(200, 220));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '旧文字');
+      await tester.tapAt(const Offset(420, 340));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+
+      // Tap on existing text opens inline editor populated with old text.
+      await tester.tapAt(const Offset(215, 230));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '旧文字',
+      );
+      await tester.enterText(find.byType(TextField), '新文字');
+      // Drag active inline text box via its drag handle before committing.
+      await tester.drag(
+        find.byIcon(Icons.drag_indicator),
+        const Offset(30, 20),
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(420, 340));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+
+      // Even while staying in text tool, dragging an existing text moves it directly.
+      await tester.dragFrom(const Offset(245, 250), const Offset(35, 25));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('删除选中 Delete'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

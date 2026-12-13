@@ -689,6 +689,42 @@ class CaptureHostApi {
     ;
   }
 
+  Future<void> showPermissionDragHelper(String kind) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.showPermissionDragHelper$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[kind]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> revealCurrentApp() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.revealCurrentApp$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
   Future<bool> requestAutoScrollAccess() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.requestAutoScrollAccess$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -858,14 +894,32 @@ class CaptureHostApi {
     return pigeonVar_replyValue! as String;
   }
 
-  Future<void> createPinWindow(String imagePath, double devicePixelRatio) async {
+  Future<void> createPinWindow(String imagePath, double devicePixelRatio, List<double>? logicalBounds) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.createPinWindow$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[imagePath, devicePixelRatio]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[imagePath, devicePixelRatio, logicalBounds]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> copyImageFile(String path) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_capture_kit.CaptureHostApi.copyImageFile$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[path]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(

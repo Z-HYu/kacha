@@ -61,7 +61,7 @@ void main() {
             initialAction: 'copy',
             caps: CaptureCapabilities(screenshot: true, ocr: true, pin: true),
             onCancel: () async {},
-            onComplete: (_, _, _) async {
+            onComplete: (_, _, _, _) async {
               completed = true;
             },
           ),

@@ -64,6 +64,7 @@ class _KachaHomeState extends State<KachaHome>
   String captureAction = 'copy';
   String? liveMode;
   String liveMessage = '';
+  int navIndex = 0;
   final List<String> recordings = [];
   bool captureFromHotkey = false;
   final List<String> recent = [];
@@ -112,11 +113,18 @@ class _KachaHomeState extends State<KachaHome>
     }
   }
 
-  Future<void> _openPermissionSettings() async {
+  Future<void> _openPermissionSettings({bool withDragHelper = true}) async {
     if (busy) return;
     setState(() => busy = true);
     try {
       await api.openScreenCaptureSettings();
+      if (withDragHelper && Platform.isMacOS) {
+        try {
+          await api.showPermissionDragHelper('screen');
+        } catch (_) {
+          // Optional helper on desktop macOS; settings pane is already open.
+        }
+      }
       await _refreshPermission();
     } catch (e) {
       if (mounted) setState(() => error = readableError(e));
@@ -145,7 +153,7 @@ class _KachaHomeState extends State<KachaHome>
       if (permission != CapturePermission.granted) {
         setState(() {
           permissionGranted = false;
-          error = '尚未获得屏幕录制权限。请点击“开启屏幕录制权限”；如已开启，请退出并重新打开当前应用。';
+          error = '尚未获得屏幕录制权限。请点击“开启屏幕录制权限”，可拖拽应用图标直接添加到系统设置列表。';
         });
         return;
       }
@@ -172,6 +180,29 @@ class _KachaHomeState extends State<KachaHome>
     }
   }
 
+  Future<void> _openImageForEdit(String path) async {
+    if (busy || session != null || liveMode != null) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final value = await api.editImage(path);
+      if (mounted) {
+        setState(() {
+          session = value;
+          activeDisplay = value.activeDisplayId;
+          captureAction = 'copy';
+          captureFromHotkey = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = readableError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> cancel() async {
     final current = session;
     if (current == null) return;
@@ -189,25 +220,37 @@ class _KachaHomeState extends State<KachaHome>
     }
   }
 
-  Future<void> completed(String path, String action, double scale) async {
-    // Show requested OCR results over the capture, not over a resurrected dashboard.
-    final keepOverlayForOcr =
+  Future<void> completed(
+    String path,
+    String action,
+    double scale,
+    List<double>? pinBounds,
+  ) async {
+    final keepOverlayForDialog =
         captureFromHotkey && (action == 'ocr' || action == 'ai');
-    if (!keepOverlayForOcr) await cancel();
+    if (!keepOverlayForDialog) await cancel();
     if (!mounted) return;
     setState(() {
+      recent.remove(path);
       recent.insert(0, path);
       if (recent.length > 8) recent.removeLast();
     });
     try {
       if (action == 'pin') {
-        await api.createPinWindow(path, scale);
+        await api.createPinWindow(path, scale, pinBounds);
       }
       if (!mounted) return;
       if (action == 'ai') {
         await showToolDialog<void>(
           context: context,
-          builder: (_) => AiDialog(api: api, path: path),
+          barrierDismissible: false,
+          builder: (_) => AiDialog(
+            api: api,
+            path: path,
+            onOpenSettings: () {
+              if (mounted) setState(() => navIndex = 1);
+            },
+          ),
         );
       } else if (action == 'ocr') {
         setState(() => busy = true);
@@ -242,23 +285,11 @@ class _KachaHomeState extends State<KachaHome>
             ],
           ),
         );
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              action == 'copy'
-                  ? '截图已复制到剪贴板'
-                  : action == 'pin'
-                  ? '贴图已置顶，可拖动位置'
-                  : '已保存到 $path',
-            ),
-          ),
-        );
       }
     } catch (e) {
       if (mounted) setState(() => error = readableError(e));
     } finally {
-      if (keepOverlayForOcr) await cancel();
+      if (keepOverlayForDialog) await cancel();
       if (mounted) setState(() => busy = false);
     }
   }
@@ -291,41 +322,29 @@ class _KachaHomeState extends State<KachaHome>
       busy = false;
       if (path.isNotEmpty) {
         if (mode == 'scroll') {
+          recent.remove(path);
           recent.insert(0, path);
           if (recent.length > 8) recent.removeLast();
         } else {
+          recordings.remove(path);
           recordings.insert(0, path);
           if (recordings.length > 8) recordings.removeLast();
         }
       }
     });
+    // Scroll capture completes straight into the standard annotation/copy editor.
+    if (mode == 'scroll' && path.isNotEmpty) {
+      _openImageForEdit(path);
+    }
   }
 
   @override
   void onPinAction(String path, String action) {
     if (busy || session != null || liveMode != null) return;
     if (action == 'edit') {
-      setState(() => busy = true);
-      api
-          .editImage(path)
-          .then((value) {
-            if (mounted) {
-              setState(() {
-                session = value;
-                activeDisplay = value.activeDisplayId;
-                captureAction = 'copy';
-                captureFromHotkey = false;
-              });
-            }
-          })
-          .catchError((Object e) {
-            if (mounted) setState(() => error = readableError(e));
-          })
-          .whenComplete(() {
-            if (mounted) setState(() => busy = false);
-          });
+      _openImageForEdit(path);
     } else {
-      completed(path, action, 1);
+      completed(path, action, 1, null);
     }
   }
 
@@ -359,6 +378,40 @@ class _KachaHomeState extends State<KachaHome>
     super.dispose();
   }
 
+  Widget _navItem({
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) => Material(
+    color: selected ? const Color(0xFFE0E9DF) : Colors.transparent,
+    borderRadius: BorderRadius.circular(10),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              color: selected ? accent : const Color(0xFF6B746C),
+              size: 19,
+            ),
+            const SizedBox(width: 12),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? accent : ink,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (session case final current?) {
@@ -369,7 +422,7 @@ class _KachaHomeState extends State<KachaHome>
       return Theme(
         data: ToolStyle.theme(context),
         child: CaptureEditor(
-          key: ValueKey(display.displayId),
+          key: ValueKey('${current.sessionId}:${display.displayId}'),
           api: api,
           session: current,
           display: display,
@@ -394,7 +447,7 @@ class _KachaHomeState extends State<KachaHome>
               color: Color(0xFFF0F2ED),
               border: Border(right: BorderSide(color: Color(0xFFE4E7E0))),
             ),
-            padding: const EdgeInsets.fromLTRB(24, 40, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 38, 18, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -437,30 +490,22 @@ class _KachaHomeState extends State<KachaHome>
                     letterSpacing: 2,
                   ),
                 ),
-                const SizedBox(height: 48),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 13,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE0E9DF),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.dashboard_outlined, color: accent, size: 19),
-                      SizedBox(width: 12),
-                      Text(
-                        '工作台',
-                        style: TextStyle(
-                          color: accent,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 36),
+                _navItem(
+                  icon: Icons.dashboard_outlined,
+                  label: '工作台',
+                  selected: navIndex == 0,
+                  onTap: () => setState(() => navIndex = 0),
                 ),
+                if (caps?.settings == true) ...[
+                  const SizedBox(height: 6),
+                  _navItem(
+                    icon: Icons.settings_outlined,
+                    label: '设置',
+                    selected: navIndex == 1,
+                    onTap: () => setState(() => navIndex = 1),
+                  ),
+                ],
                 const Spacer(),
                 const Icon(
                   Icons.shield_outlined,
@@ -490,373 +535,437 @@ class _KachaHomeState extends State<KachaHome>
             ),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(38, 38, 38, 30),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text(
-                        '工作台',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF798276),
-                        ),
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: const Color(0xFFDDE3D9)),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          Platform.isMacOS
-                              ? '●  macOS 原生捕获'
-                              : '●  Windows 原生捕获',
-                          style: const TextStyle(fontSize: 10, color: accent),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 32),
-                  const Text(
-                    '好想法，咔嚓一下。',
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    '截取、标注、分享。把眼前的精彩留下来。',
-                    style: TextStyle(color: Color(0xFF788175), fontSize: 13),
-                  ),
-                  const SizedBox(height: 28),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(28),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE7EEDF),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFDCE5D3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                '随手一截，清晰如初',
-                                style: TextStyle(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 9),
-                              const Text(
-                                '自由框选屏幕区域，保留原始像素细节。',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF6C7B62),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              FilledButton.icon(
-                                onPressed: !busy && caps?.screenshot == true
-                                    ? () => start()
-                                    : null,
-                                icon: busy
-                                    ? const SizedBox(
-                                        width: 17,
-                                        height: 17,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.add, size: 19),
-                                label: Text(busy ? '正在处理…' : '开始截图'),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                Platform.isMacOS
-                                    ? (caps?.captureShortcut == null
-                                          ? '快捷键已被占用，可使用菜单栏截图'
-                                          : '也可以按  ${caps!.captureShortcut}  随时唤起')
-                                    : '快捷键：${caps?.captureShortcut ?? '使用托盘截图'}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFF7C8872),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 20),
-                        const _CaptureIllustration(),
-                      ],
-                    ),
-                  ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFEEE9),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                error!,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFFA4482E),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (permissionGranted == false && caps?.screenshot == true)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '截屏需要屏幕录制权限。授权后，请按系统提示退出并重开本应用。',
-                              style: TextStyle(
-                                color: Colors.grey.shade600,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          TextButton(
-                            onPressed: busy ? null : _openPermissionSettings,
-                            child: const Text('开启屏幕录制权限'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 26),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Feature(
-                          icon: Icons.draw_outlined,
-                          title: '截图标注',
-                          subtitle: '方框、箭头与自由画笔',
-                          onTap: caps?.screenshot == true && !busy
-                              ? () => start()
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _Feature(
-                          icon: Icons.text_fields_rounded,
-                          title: '提取文字',
-                          subtitle: '中英识别 · 本地完成',
-                          onTap: caps?.ocr == true && !busy
-                              ? () => start(action: 'ocr')
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _Feature(
-                          icon: Icons.push_pin_outlined,
-                          title: '置顶贴图',
-                          subtitle: '把参考内容放在手边',
-                          onTap: caps?.pin == true && !busy
-                              ? () => start(action: 'pin')
-                              : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  if (caps?.liveCapture == true)
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: busy || liveMode != null
-                              ? null
-                              : () => start(action: 'scroll'),
-                          icon: const Icon(Icons.unfold_more),
-                          label: const Text('自动长截图'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: busy || liveMode != null
-                              ? null
-                              : () => start(action: 'mp4'),
-                          icon: const Icon(Icons.videocam_outlined),
-                          label: const Text('录制 MP4'),
-                        ),
-                        if (Platform.isMacOS)
-                          OutlinedButton.icon(
-                            onPressed: busy || liveMode != null
-                                ? null
-                                : () => start(action: 'mov'),
-                            icon: const Icon(Icons.movie_outlined),
-                            label: const Text('录制 MOV'),
-                          ),
-                        OutlinedButton.icon(
-                          onPressed: busy || liveMode != null
-                              ? null
-                              : () => start(action: 'gif'),
-                          icon: const Icon(Icons.gif_box_outlined),
-                          label: const Text('录制 GIF'),
-                        ),
-                      ],
-                    ),
-                  if (caps?.settings == true)
-                    Wrap(
-                      spacing: 12,
-                      children: [
-                        TextButton.icon(
-                          onPressed: busy
-                              ? null
-                              : () async {
-                                  await Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => SettingsPage(api: api),
-                                    ),
-                                  );
-                                  await _load();
-                                },
-                          icon: const Icon(Icons.settings_outlined),
-                          label: const Text('设置'),
-                        ),
-                        TextButton.icon(
-                          onPressed: busy || liveMode != null
-                              ? null
-                              : () => start(action: 'ai'),
-                          icon: const Icon(Icons.auto_awesome_outlined),
-                          label: const Text('截图询问 AI'),
-                        ),
-                      ],
-                    ),
-                  if (liveMode != null)
-                    Card(
-                      child: ListTile(
-                        title: Text(liveMessage),
-                        trailing: TextButton(
-                          onPressed: () => api.finishLiveCapture(false),
-                          child: const Text('完成保存'),
-                        ),
-                      ),
-                    ),
-                  for (final path in recordings)
-                    ListTile(
-                      leading: const Icon(Icons.movie_outlined),
-                      title: Text(path.split(Platform.pathSeparator).last),
-                      trailing: IconButton(
-                        tooltip: '在文件夹中显示',
-                        icon: const Icon(Icons.folder_open),
-                        onPressed: () => api.revealFile(path),
-                      ),
-                    ),
-                  const SizedBox(height: 28),
-                  Row(
-                    children: [
-                      const Text(
-                        '本次截图',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${recent.length} 个片段',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF8A9284),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  if (recent.isEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 25),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFFE1E5DC)),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Column(
-                        children: [
-                          Icon(
-                            Icons.photo_library_outlined,
-                            color: Color(0xFFABB4A1),
-                            size: 27,
-                          ),
-                          SizedBox(height: 10),
-                          Text(
-                            '还没有截图，从一个灵感开始吧',
-                            style: TextStyle(
-                              color: Color(0xFF939B8C),
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: recent
-                          .map(
-                            (p) => Container(
-                              width: 142,
-                              height: 110,
-                              clipBehavior: Clip.antiAlias,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                border: Border.all(
-                                  color: const Color(0xFFE1E5DC),
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Image.file(
-                                File(p),
-                                fit: BoxFit.contain,
-                                cacheWidth: 284,
-                                errorBuilder: (_, _, _) => const Center(
-                                  child: Text(
-                                    '文件已移动',
-                                    style: TextStyle(fontSize: 11),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                ],
-              ),
-            ),
+            child: navIndex == 1 && caps?.settings == true
+                ? SettingsView(api: api, onChanged: _load)
+                : _buildDashboard(),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildDashboard() => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(38, 38, 38, 30),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              '工作台',
+              style: TextStyle(fontSize: 13, color: Color(0xFF798276)),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                border: Border.all(color: const Color(0xFFDDE3D9)),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                Platform.isMacOS ? '●  macOS 原生捕获' : '●  Windows 原生捕获',
+                style: const TextStyle(fontSize: 10, color: accent),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 30),
+        const Text(
+          '好想法，咔嚓一下。',
+          style: TextStyle(
+            fontSize: 32,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -1.2,
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text(
+          '截取、标注、分享。把眼前的精彩留下来。',
+          style: TextStyle(color: Color(0xFF788175), fontSize: 13),
+        ),
+        const SizedBox(height: 26),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(28),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE7EEDF),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFDCE5D3)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '随手一截，清晰如初',
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    const Text(
+                      '自由框选屏幕区域，支持自动识别、原位文字标注与原生像素马赛克。',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF6C7B62)),
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton.icon(
+                      onPressed: !busy && caps?.screenshot == true
+                          ? () => start()
+                          : null,
+                      icon: busy
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.add, size: 19),
+                      label: Text(busy ? '正在处理…' : '开始截图'),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      Platform.isMacOS
+                          ? (caps?.captureShortcut == null
+                                ? '快捷键已被占用，可在左侧「设置」切换或使用菜单栏截图'
+                                : '也可以按  ${caps!.captureShortcut}  随时唤起')
+                          : '快捷键：${caps?.captureShortcut ?? '使用托盘截图'}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF7C8872),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 20),
+              const _CaptureIllustration(),
+            ],
+          ),
+        ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFEEE9),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      error!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFFA4482E),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 16),
+                    color: const Color(0xFFA4482E),
+                    onPressed: () => setState(() => error = null),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (permissionGranted == false && caps?.screenshot == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: const Color(0xFFDCE5D3)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '需要屏幕录制权限',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          Platform.isMacOS
+                              ? '打开系统设置后，可直接拖动悬浮卡片中的 Kacha 图标到「录屏与系统录音」列表完成添加。授权后如系统提示，请重启应用。'
+                              : '截屏需要屏幕录制权限。授权后，请按系统提示退出并重开本应用。',
+                          style: TextStyle(
+                            color: Colors.grey.shade700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  if (Platform.isMacOS)
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : () => api.revealCurrentApp(),
+                      icon: const Icon(Icons.folder_open_outlined, size: 16),
+                      label: const Text('在 Finder 显示'),
+                    ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: busy ? null : _openPermissionSettings,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                    ),
+                    child: const Text('开启屏幕录制权限'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            Expanded(
+              child: _Feature(
+                icon: Icons.text_fields_rounded,
+                title: '提取文字',
+                subtitle: '中英识别 · 本地完成',
+                onTap: caps?.ocr == true && !busy
+                    ? () => start(action: 'ocr')
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _Feature(
+                icon: Icons.push_pin_outlined,
+                title: '置顶贴图',
+                subtitle: '无边框悬浮 · 滚轮缩放',
+                onTap: caps?.pin == true && !busy
+                    ? () => start(action: 'pin')
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _Feature(
+                icon: Icons.auto_awesome_outlined,
+                title: '截图询问 AI',
+                subtitle: 'OCR 优先 · 明确确认再发',
+                onTap: caps?.settings == true && !busy && liveMode == null
+                    ? () => start(action: 'ai')
+                    : null,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        if (caps?.liveCapture == true)
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              OutlinedButton.icon(
+                onPressed: busy || liveMode != null
+                    ? null
+                    : () => start(action: 'scroll'),
+                icon: const Icon(Icons.unfold_more),
+                label: const Text('自动长截图'),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy || liveMode != null
+                    ? null
+                    : () => start(action: 'mp4'),
+                icon: const Icon(Icons.videocam_outlined),
+                label: const Text('录制 MP4'),
+              ),
+              if (Platform.isMacOS)
+                OutlinedButton.icon(
+                  onPressed: busy || liveMode != null
+                      ? null
+                      : () => start(action: 'mov'),
+                  icon: const Icon(Icons.movie_outlined),
+                  label: const Text('录制 MOV'),
+                ),
+              OutlinedButton.icon(
+                onPressed: busy || liveMode != null
+                    ? null
+                    : () => start(action: 'gif'),
+                icon: const Icon(Icons.gif_box_outlined),
+                label: const Text('录制 GIF'),
+              ),
+            ],
+          ),
+        if (liveMode != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: Card(
+              child: ListTile(
+                title: Text(liveMessage),
+                trailing: TextButton(
+                  onPressed: () => api.finishLiveCapture(false),
+                  child: const Text('完成'),
+                ),
+              ),
+            ),
+          ),
+        for (final path in recordings)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.movie_outlined),
+            title: Text(path.split(Platform.pathSeparator).last),
+            trailing: IconButton(
+              tooltip: '在文件夹中显示',
+              icon: const Icon(Icons.folder_open),
+              onPressed: () => api.revealFile(path),
+            ),
+          ),
+        const SizedBox(height: 26),
+        Row(
+          children: [
+            const Text(
+              '本次截图',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              '点击卡片可重新标注',
+              style: TextStyle(fontSize: 11, color: Color(0xFF8A9284)),
+            ),
+            const Spacer(),
+            Text(
+              '${recent.length} 个片段',
+              style: const TextStyle(fontSize: 11, color: Color(0xFF8A9284)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (recent.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 25),
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFFE1E5DC)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Column(
+              children: [
+                Icon(
+                  Icons.photo_library_outlined,
+                  color: Color(0xFFABB4A1),
+                  size: 27,
+                ),
+                SizedBox(height: 10),
+                Text(
+                  '还没有截图，从一个灵感开始吧',
+                  style: TextStyle(color: Color(0xFF939B8C), fontSize: 12),
+                ),
+              ],
+            ),
+          )
+        else
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: recent
+                .map(
+                  (p) => _RecentCard(
+                    path: p,
+                    onEdit: () => _openImageForEdit(p),
+                    onCopy: () => api.copyImageFile(p),
+                    onPin: () => api.createPinWindow(p, 2, null),
+                    onReveal: () => api.revealFile(p),
+                    onRemove: () => setState(() => recent.remove(p)),
+                  ),
+                )
+                .toList(),
+          ),
+      ],
+    ),
+  );
+}
+
+class _RecentCard extends StatelessWidget {
+  const _RecentCard({
+    required this.path,
+    required this.onEdit,
+    required this.onCopy,
+    required this.onPin,
+    required this.onReveal,
+    required this.onRemove,
+  });
+  final String path;
+  final VoidCallback onEdit, onCopy, onPin, onReveal, onRemove;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 172,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: const Color(0xFFE1E5DC)),
+      borderRadius: BorderRadius.circular(11),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: onEdit,
+          child: SizedBox(
+            width: 172,
+            height: 102,
+            child: Image.file(
+              File(path),
+              fit: BoxFit.contain,
+              cacheWidth: 344,
+              errorBuilder: (_, _, _) => const Center(
+                child: Text('文件已移动', style: TextStyle(fontSize: 11)),
+              ),
+            ),
+          ),
+        ),
+        Container(
+          height: 30,
+          decoration: const BoxDecoration(
+            color: Color(0xFFF6F8F4),
+            border: Border(top: BorderSide(color: Color(0xFFE8ECE4))),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _miniAction(Icons.edit_outlined, '重新标注', onEdit),
+              _miniAction(Icons.copy_outlined, '复制', onCopy),
+              _miniAction(Icons.push_pin_outlined, '贴图', onPin),
+              _miniAction(Icons.folder_open_outlined, '显示文件', onReveal),
+              _miniAction(Icons.close, '移除', onRemove),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _miniAction(IconData icon, String tooltip, VoidCallback onTap) =>
+      Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Icon(icon, size: 14, color: const Color(0xFF5D685F)),
+          ),
+        ),
+      );
 }
 
 String readableError(Object e) =>

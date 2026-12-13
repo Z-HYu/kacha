@@ -10,6 +10,21 @@ class AiClient {
     _client = null;
   }
 
+  static bool isAllowedEndpoint(Uri? endpoint) {
+    if (endpoint == null ||
+        endpoint.host.isEmpty ||
+        endpoint.userInfo.isNotEmpty ||
+        endpoint.hasFragment) {
+      return false;
+    }
+    if (endpoint.scheme == 'https') return true;
+    if (endpoint.scheme == 'http') {
+      final host = endpoint.host.toLowerCase();
+      return host == 'localhost' || host == '127.0.0.1' || host == '::1';
+    }
+    return false;
+  }
+
   Stream<String> ask({
     required Uri endpoint,
     required String key,
@@ -18,12 +33,11 @@ class AiClient {
     required String text,
     String? imagePath,
   }) async* {
-    if (endpoint.scheme != 'https' ||
-        endpoint.host.isEmpty ||
-        endpoint.userInfo.isNotEmpty) {
-      throw const FormatException('仅支持 HTTPS AI 接口。');
+    if (!isAllowedEndpoint(endpoint)) {
+      throw const FormatException('仅支持 HTTPS 接口或本机 localhost 服务地址。');
     }
-    if (key.trim().isEmpty || model.trim().isEmpty) {
+    if (key.trim().isEmpty && endpoint.scheme == 'https' ||
+        model.trim().isEmpty) {
       throw const FormatException('请先在设置中填写 API Key 和模型名称。');
     }
     if (text.length > 24000 || prompt.length > 4000) {
@@ -51,7 +65,9 @@ class AiClient {
       }
       final request = await client.postUrl(endpoint);
       request.followRedirects = false;
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
+      if (key.trim().isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
+      }
       request.headers.contentType = ContentType.json;
       request.add(
         utf8.encode(

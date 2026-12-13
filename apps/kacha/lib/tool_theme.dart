@@ -100,8 +100,10 @@ abstract final class ToolStyle {
 Future<T?> showToolDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool barrierDismissible = true,
 }) => showDialog<T>(
   context: context,
+  barrierDismissible: barrierDismissible,
   builder: (dialogContext) => Theme(
     data: ToolStyle.theme(dialogContext),
     child: Builder(builder: builder),

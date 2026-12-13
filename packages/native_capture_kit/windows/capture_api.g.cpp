@@ -1256,6 +1256,55 @@ void CaptureHostApi::SetUp(
     }
   }
   {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.showPermissionDragHelper" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_kind_arg = args.at(0);
+          if (encodable_kind_arg.IsNull()) {
+            reply(WrapError("kind_arg unexpectedly null."));
+            return;
+          }
+          const auto& kind_arg = std::get<std::string>(encodable_kind_arg);
+          std::optional<FlutterError> output = api->ShowPermissionDragHelper(kind_arg);
+          if (output.has_value()) {
+            reply(WrapError(output.value()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue());
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.revealCurrentApp" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          std::optional<FlutterError> output = api->RevealCurrentApp();
+          if (output.has_value()) {
+            reply(WrapError(output.value()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue());
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
     BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.requestAutoScrollAccess" + prepended_suffix, &GetCodec());
     if (api != nullptr) {
       channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
@@ -1569,7 +1618,37 @@ void CaptureHostApi::SetUp(
             return;
           }
           const auto& device_pixel_ratio_arg = std::get<double>(encodable_device_pixel_ratio_arg);
-          std::optional<FlutterError> output = api->CreatePinWindow(image_path_arg, device_pixel_ratio_arg);
+          const auto& encodable_logical_bounds_arg = args.at(2);
+          const auto* logical_bounds_arg = std::get_if<EncodableList>(&encodable_logical_bounds_arg);
+          std::optional<FlutterError> output = api->CreatePinWindow(image_path_arg, device_pixel_ratio_arg, logical_bounds_arg);
+          if (output.has_value()) {
+            reply(WrapError(output.value()));
+            return;
+          }
+          EncodableList wrapped;
+          wrapped.push_back(EncodableValue());
+          reply(EncodableValue(std::move(wrapped)));
+        } catch (const std::exception& exception) {
+          reply(WrapError(exception.what()));
+        }
+      });
+    } else {
+      channel.SetMessageHandler(nullptr);
+    }
+  }
+  {
+    BasicMessageChannel<> channel(binary_messenger, "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.copyImageFile" + prepended_suffix, &GetCodec());
+    if (api != nullptr) {
+      channel.SetMessageHandler([api](const EncodableValue& message, const ::flutter::MessageReply<EncodableValue>& reply) {
+        try {
+          const auto& args = std::get<EncodableList>(message);
+          const auto& encodable_path_arg = args.at(0);
+          if (encodable_path_arg.IsNull()) {
+            reply(WrapError("path_arg unexpectedly null."));
+            return;
+          }
+          const auto& path_arg = std::get<std::string>(encodable_path_arg);
+          std::optional<FlutterError> output = api->CopyImageFile(path_arg);
           if (output.has_value()) {
             reply(WrapError(output.value()));
             return;

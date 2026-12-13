@@ -33,7 +33,9 @@ void main() {
       'checkScreenCapturePermission',
       'startCaptureSession',
       'openScreenCaptureSettings',
+      'showPermissionDragHelper',
       'endCaptureSession',
+      'editImage',
     ]) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMessageHandler(
@@ -84,6 +86,7 @@ void main() {
       prompts++;
       return <Object?>[];
     });
+    reply('showPermissionDragHelper', (_) => <Object?>[]);
     await tester.pumpWidget(const KachaApp());
     await tester.pumpAndSettle();
     for (var i = 0; i < 3; i++) {
@@ -201,4 +204,52 @@ void main() {
     expect(button.onPressed, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'scroll capture completion opens editor directly for annotation and copy',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      reply('checkScreenCapturePermission', (_) => [CapturePermission.granted]);
+      String? editedPath;
+      reply('editImage', (args) {
+        editedPath = (args as List).first as String;
+        return [
+          CaptureSession(
+            sessionId: 'scroll-edit',
+            activeDisplayId: 'image',
+            displays: [
+              DisplaySnapshot(
+                displayId: 'image',
+                textureId: 7,
+                logicalX: 0,
+                logicalY: 0,
+                logicalWidth: 640,
+                logicalHeight: 1800,
+                devicePixelRatio: 2,
+              ),
+            ],
+          ),
+        ];
+      });
+      await tester.pumpWidget(const KachaApp());
+      await tester.pumpAndSettle();
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onLiveCaptureCompleted',
+        CaptureFlutterApi.pigeonChannelCodec.encodeMessage([
+          '/tmp/scroll-result.png',
+          'scroll',
+        ]),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(editedPath, '/tmp/scroll-result.png');
+      expect(find.byTooltip('画笔'), findsOneWidget);
+      expect(find.byTooltip('文字标注'), findsOneWidget);
+      expect(find.text('复制'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -135,6 +135,8 @@ abstract class CaptureHostApi {
   CaptureCapabilities capabilities();
   CapturePermission checkScreenCapturePermission();
   void openScreenCaptureSettings();
+  void showPermissionDragHelper(String kind);
+  void revealCurrentApp();
   bool requestAutoScrollAccess();
   @async
   CaptureSession startCaptureSession(bool fromHotkey);
@@ -158,7 +160,12 @@ abstract class CaptureHostApi {
   String? exportAnnotatedImage(ExportRequest request);
   @async
   String recognizeTextFromFile(String imagePath);
-  void createPinWindow(String imagePath, double devicePixelRatio);
+  void createPinWindow(
+    String imagePath,
+    double devicePixelRatio,
+    List<double>? logicalBounds,
+  );
+  void copyImageFile(String path);
   @async
   void startLiveCapture(LiveCaptureConfig config);
   @async

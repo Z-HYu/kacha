@@ -1,6 +1,7 @@
 #include "windows_support.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <fstream>
@@ -185,18 +186,27 @@ void Redact(Pixels &p, const flutter::EncodableList &regions, double scale,
         y1 = std::clamp(
             static_cast<int>(std::ceil((r.y() + r.height() - oy) * scale)), 0,
             p.height);
-    const int block = std::max(4, static_cast<int>(12 * scale));
-    if (r.kind() == "blur") {
-      const int radius = std::max(4, static_cast<int>(16 * scale));
-      // Separable bounded box blur; all samples stay inside the privacy region.
+    const auto kind = r.kind();
+    const bool is_blur = kind.rfind("blur", 0) == 0;
+    double custom_strength = 0;
+    if (auto colon = kind.find(':'); colon != std::string::npos) {
+      custom_strength = std::atof(kind.c_str() + colon + 1);
+    }
+    const int block = std::max(
+        4, static_cast<int>((custom_strength > 0 ? custom_strength : 12.0) * scale));
+    if (is_blur) {
+      const int radius = std::max(
+          4, static_cast<int>((custom_strength > 0 ? custom_strength : 10.0) * scale));
+      // Sample surrounding context across the region boundary so edge text
+      // stays soft without smearing into streaks or losing visual hierarchy.
       for (int pass = 0; pass < 2; ++pass) {
         const auto source = p.bgra;
         for (int y = y0; y < y1; ++y)
           for (int x = x0; x < x1; ++x) {
             int sums[3] = {0, 0, 0}, count = 0;
             for (int d = -radius; d <= radius; ++d) {
-              int sx = pass == 0 ? std::clamp(x + d, x0, x1 - 1) : x,
-                  sy = pass == 1 ? std::clamp(y + d, y0, y1 - 1) : y;
+              int sx = (pass == 0) ? std::clamp(x + d, 0, p.width - 1) : x,
+                  sy = (pass == 1) ? std::clamp(y + d, 0, p.height - 1) : y;
               auto i = (static_cast<size_t>(sy) * p.width + sx) * 4;
               for (int c = 0; c < 3; ++c)
                 sums[c] += source[i + c];

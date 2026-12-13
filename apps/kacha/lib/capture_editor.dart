@@ -1,11 +1,24 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'capture_regions.dart';
 import 'tool_theme.dart';
 import 'package:annotation_engine/annotation_engine.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
+
+enum _ResizeHandle {
+  topLeft,
+  top,
+  topRight,
+  right,
+  bottomRight,
+  bottom,
+  bottomLeft,
+  left,
+}
 
 class CaptureEditor extends StatefulWidget {
   const CaptureEditor({
@@ -24,14 +37,38 @@ class CaptureEditor extends StatefulWidget {
   final CaptureCapabilities caps;
   final String initialAction;
   final Future<void> Function() onCancel;
-  final Future<void> Function(String, String, double) onComplete;
+  final Future<void> Function(
+    String path,
+    String action,
+    double scale,
+    List<double>? pinBounds,
+  )
+  onComplete;
   @override
   State<CaptureEditor> createState() => _CaptureEditorState();
 }
 
 class _CaptureEditorState extends State<CaptureEditor> {
+  static bool _savedSystemAudio = false;
+  static bool _savedMicrophone = false;
+  static int _savedFps = 30;
+  static String _savedVideoMode = 'mp4';
+
+  static const _colors = [
+    Color(0xFFFF5A52),
+    Color(0xFFFFD65C),
+    Color(0xFF56BAEF),
+    Color(0xFF4CD98B),
+    Colors.white,
+    Color(0xFF1E2422),
+  ];
+  static const _strokeWidths = [2.5, 3.5, 5.0];
+
   final history = AnnotationHistory();
   final focus = FocusNode();
+  final textFocus = FocusNode();
+  final textController = TextEditingController();
+
   Rect? selection;
   List<CaptureRegion> regions = [];
   List<CaptureRegion> candidates = [];
@@ -42,18 +79,63 @@ class _CaptureEditorState extends State<CaptureEditor> {
       candidates.isEmpty ? null : candidates[candidateIndex];
   Offset? origin;
   Offset cursor = Offset.zero;
-  AnnotationTool tool = AnnotationTool.rectangle;
+
+  /// Null means free selection-move mode (drag inside selection to move it).
+  AnnotationTool? tool;
+  double strokeWidth = 3.5;
   List<Offset> draft = [];
-  Color color = const Color(0xFFFF665C);
-  bool exporting = false, sampling = false, editingText = false;
+  Color color = _colors.first;
+  bool exporting = false, sampling = false;
+  Offset? inlineTextPos;
+  bool get editingText => inlineTextPos != null;
+
   late String selectedAction;
+  bool get isImageMode => widget.display.displayId == 'image';
   bool get liveSelection =>
-      ['scroll', 'mp4', 'mov', 'gif'].contains(selectedAction);
+      !isImageMode && ['scroll', 'mp4', 'mov', 'gif'].contains(selectedAction);
+
+  bool recordAudio = _savedSystemAudio;
+  bool recordMic = _savedMicrophone;
+  int recordFps = _savedFps;
+
   Rect? transformStart;
   Offset? transformOrigin;
-  int? resizeCorner;
+  _ResizeHandle? resizeHandle;
+  bool draggingSelection = false;
+
+  // Secondary selection, drag-move, and inline re-edit state for committed annotations.
+  int? selectedAnnotationIndex;
+  int? editingAnnotationIndex;
+  int? draggingAnnotationIndex;
+  Annotation? draggingAnnotationStart;
+  Offset? draggingAnnotationOrigin;
+  Annotation? draggingAnnotationPreview;
+  DateTime? _lastTapTime;
+  Offset? _lastTapPos;
+
   int? redactedTexture;
   int previewRevision = 0;
+
+  String? error;
+  PixelPatch? patch;
+  String? copiedHex;
+  Timer? _copiedHexTimer;
+  DateTime lastSample = DateTime(2000);
+
+  Size get bounds =>
+      Size(widget.display.logicalWidth, widget.display.logicalHeight);
+
+  static String _redactionKind(Annotation a) {
+    if (a.tool == AnnotationTool.blur) {
+      if (a.width <= 2.6) return 'blur:7';
+      if (a.width >= 4.5) return 'blur:15';
+      return 'blur';
+    }
+    if (a.width <= 2.6) return 'mosaic:8';
+    if (a.width >= 4.5) return 'mosaic:18';
+    return 'mosaic';
+  }
+
   List<CaptureRegion> get redactions => history.items
       .where(
         (a) => a.tool == AnnotationTool.mosaic || a.tool == AnnotationTool.blur,
@@ -65,10 +147,39 @@ class _CaptureEditorState extends State<CaptureEditor> {
           y: r.top,
           width: r.width,
           height: r.height,
-          kind: a.tool == AnnotationTool.blur ? 'blur' : 'mosaic',
+          kind: _redactionKind(a),
         );
       })
       .toList();
+
+  @override
+  void initState() {
+    super.initState();
+    selectedAction = widget.initialAction;
+    if (selectedAction == 'mp4' || selectedAction == 'mov') {
+      _savedVideoMode = selectedAction;
+    }
+    history.addListener(_refresh);
+    focus.requestFocus();
+    if (isImageMode) {
+      detecting = false;
+      selection = Rect.fromLTWH(0, 0, bounds.width, bounds.height);
+    } else {
+      regions = widget.display.regions ?? [];
+      loadRegions();
+    }
+  }
+
+  @override
+  void dispose() {
+    _copiedHexTimer?.cancel();
+    history.dispose();
+    focus.dispose();
+    textFocus.dispose();
+    textController.dispose();
+    super.dispose();
+  }
+
   Future<void> updatePrivacyPreview() async {
     final revision = ++previewRevision;
     if (redactions.isEmpty) {
@@ -87,167 +198,6 @@ class _CaptureEditorState extends State<CaptureEditor> {
     } catch (_) {
       if (mounted) setState(() => error = '隐私滤镜预览失败，请撤销后重试。');
     }
-  }
-
-  Future<void> tap(Offset point) async {
-    if (selection == null) {
-      confirmCandidate(point);
-      return;
-    }
-    if (tool != AnnotationTool.text ||
-        exporting ||
-        !selection!.contains(point)) {
-      return;
-    }
-    editingText = true;
-    final value = await showToolDialog<String>(
-      context: context,
-      builder: (_) => const _TextAnnotationDialog(),
-    );
-    editingText = false;
-    if (!mounted) return;
-    if (value != null && value.trim().isNotEmpty) {
-      history.add(
-        Annotation(
-          tool: AnnotationTool.text,
-          points: [point],
-          text: value,
-          color: color,
-        ),
-      );
-    }
-    focus.requestFocus();
-  }
-
-  void chooseLiveMode(String mode) {
-    if (selection == null) {
-      setState(() => selectedAction = mode);
-    } else {
-      startLive(mode);
-    }
-  }
-
-  Future<void> startLive(String mode) async {
-    if (selection == null || exporting) return;
-    var audio = false, mic = false, fps = 30;
-    if (mode == 'mp4' || mode == 'mov') {
-      editingText = true;
-      final ok = await showToolDialog<bool>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, update) => AlertDialog(
-            title: Text('${mode.toUpperCase()} 录制选项'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SwitchListTile(
-                  title: const Text('录制系统声音'),
-                  value: audio,
-                  onChanged: (v) => update(() => audio = v),
-                ),
-                SwitchListTile(
-                  title: const Text('录制麦克风'),
-                  value: mic,
-                  onChanged: (v) => update(() => mic = v),
-                ),
-                SwitchListTile(
-                  title: const Text('60 帧/秒'),
-                  value: fps == 60,
-                  onChanged: (v) => update(() => fps = v ? 60 : 30),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('开始录制'),
-              ),
-            ],
-          ),
-        ),
-      );
-      editingText = false;
-      if (ok != true || !mounted) return;
-    }
-    setState(() => exporting = true);
-    final r = selection!;
-    try {
-      await widget.api.startLiveCapture(
-        LiveCaptureConfig(
-          sessionId: widget.session.sessionId,
-          displayId: widget.display.displayId,
-          rect: [r.left, r.top, r.width, r.height],
-          mode: mode,
-          systemAudio: audio,
-          microphone: mic,
-          fps: fps,
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        if (e is PlatformException && e.code == 'auto-scroll-permission') {
-          setState(() {
-            exporting = false;
-            editingText = true;
-          });
-          await showToolDialog<void>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('允许自动滚动'),
-              content: const Text(
-                'Kacha 需要辅助功能权限，才能在你选中的窗口内自动滚动。授权后重新开始自动长截图；普通截图无需此权限。',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () async {
-                    Navigator.pop(context);
-                    final api = widget.api;
-                    await widget.onCancel();
-                    try {
-                      await api.requestAutoScrollAccess();
-                    } on PlatformException catch (error) {
-                      debugPrint(
-                        'Unable to open auto-scroll access: ${error.code}',
-                      );
-                    }
-                  },
-                  child: const Text('前往授权'),
-                ),
-              ],
-            ),
-          );
-          editingText = false;
-        }
-        if (!mounted) return;
-        setState(() {
-          error = e is PlatformException ? e.message : e.toString();
-          exporting = false;
-        });
-      }
-    }
-  }
-
-  String? error;
-  PixelPatch? patch;
-  DateTime lastSample = DateTime(2000);
-  Size get bounds =>
-      Size(widget.display.logicalWidth, widget.display.logicalHeight);
-  @override
-  void initState() {
-    super.initState();
-    selectedAction = widget.initialAction;
-    history.addListener(_refresh);
-    focus.requestFocus();
-    regions = widget.display.regions ?? [];
-    loadRegions();
   }
 
   Future<void> loadRegions() async {
@@ -271,20 +221,319 @@ class _CaptureEditorState extends State<CaptureEditor> {
     }
   }
 
-  void hover(Offset point) {
-    if (exporting || selection != null || origin != null) return;
+  int? _hitTestAnnotation(Offset point) {
+    final items = history.items;
+    for (var i = items.length - 1; i >= 0; i--) {
+      if (items[i].hitTest(point)) return i;
+    }
+    return null;
+  }
+
+  void _deleteSelectedAnnotation() {
+    final idx = selectedAnnotationIndex;
+    if (idx == null || idx < 0 || idx >= history.items.length) return;
+    setState(() => selectedAnnotationIndex = null);
+    history.removeAt(idx);
+  }
+
+  void _updateSelectedStyle({Color? nextColor, double? nextWidth}) {
+    final idx = selectedAnnotationIndex;
+    if (idx == null || idx < 0 || idx >= history.items.length) return;
+    final current = history.items[idx];
+    if (current.tool == AnnotationTool.mosaic ||
+        current.tool == AnnotationTool.blur) {
+      if (nextWidth != null) {
+        history.replaceAt(idx, current.copyWith(width: nextWidth));
+      }
+      return;
+    }
+    history.replaceAt(
+      idx,
+      current.copyWith(color: nextColor, width: nextWidth),
+    );
+  }
+
+  void _commitInlineText({bool refocusEditor = true}) {
+    final pos = inlineTextPos;
+    if (pos == null) return;
+    final editIdx = editingAnnotationIndex;
+    final value = textController.text.trimRight();
     setState(() {
-      cursor = clamp(point);
-      hasCursor = true;
-      candidates = regionsAt(regions, cursor, bounds);
-      candidateIndex = 0;
+      inlineTextPos = null;
+      editingAnnotationIndex = null;
+      textController.clear();
     });
-    sample(cursor);
+    if (editIdx != null && editIdx >= 0 && editIdx < history.items.length) {
+      if (value.trim().isEmpty) {
+        setState(() => selectedAnnotationIndex = null);
+        history.removeAt(editIdx);
+      } else {
+        history.replaceAt(
+          editIdx,
+          history.items[editIdx].copyWith(
+            points: [pos],
+            text: value,
+            color: color,
+            width: strokeWidth,
+          ),
+        );
+        setState(() => selectedAnnotationIndex = editIdx);
+      }
+    } else if (value.trim().isNotEmpty) {
+      history.add(
+        Annotation(
+          tool: AnnotationTool.text,
+          points: [pos],
+          text: value,
+          color: color,
+          width: strokeWidth,
+        ),
+      );
+      setState(() => selectedAnnotationIndex = history.items.length - 1);
+    }
+    if (refocusEditor && mounted) focus.requestFocus();
+  }
+
+  void _cancelInlineText() {
+    if (inlineTextPos == null) return;
+    setState(() {
+      inlineTextPos = null;
+      editingAnnotationIndex = null;
+      textController.clear();
+    });
+    focus.requestFocus();
+  }
+
+  void _startInlineText(Offset point, {int? editIndex}) {
+    final crop = selection;
+    if (crop == null) return;
+    if (editIndex != null &&
+        editIndex >= 0 &&
+        editIndex < history.items.length) {
+      final item = history.items[editIndex];
+      setState(() {
+        editingAnnotationIndex = editIndex;
+        selectedAnnotationIndex = editIndex;
+        inlineTextPos = item.points.first;
+        color = item.color;
+        strokeWidth = item.width;
+        textController.text = item.text;
+        textController.selection = TextSelection.collapsed(
+          offset: item.text.length,
+        );
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && inlineTextPos != null) textFocus.requestFocus();
+      });
+      return;
+    }
+    if (!crop.contains(point)) return;
+    final clamped = Offset(
+      point.dx.clamp(crop.left + 4, math.max(crop.left + 4, crop.right - 32)),
+      point.dy.clamp(crop.top + 4, math.max(crop.top + 4, crop.bottom - 24)),
+    );
+    setState(() {
+      editingAnnotationIndex = null;
+      selectedAnnotationIndex = null;
+      inlineTextPos = clamped;
+      textController.clear();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && inlineTextPos != null) textFocus.requestFocus();
+    });
+  }
+
+  void tap(Offset point) {
+    if (exporting) return;
+    if (editingText) {
+      // Clicking outside commits the active inline text cleanly without spawning
+      // another empty box on the same click.
+      _commitInlineText();
+      return;
+    }
+    if (selection == null) {
+      confirmCandidate(point);
+      return;
+    }
+    if (liveSelection) return;
+
+    final now = DateTime.now();
+    final isDoubleTap =
+        _lastTapTime != null &&
+        _lastTapPos != null &&
+        now.difference(_lastTapTime!).inMilliseconds <= 360 &&
+        (point - _lastTapPos!).distance <= 12;
+    _lastTapTime = now;
+    _lastTapPos = point;
+
+    final hit = _hitTestAnnotation(point);
+    if (tool == AnnotationTool.text) {
+      if (hit != null && history.items[hit].tool == AnnotationTool.text) {
+        _startInlineText(point, editIndex: hit);
+      } else if (selection!.contains(point)) {
+        _startInlineText(point);
+      }
+      return;
+    }
+
+    if (tool == null || tool == AnnotationTool.move) {
+      if (hit != null) {
+        final item = history.items[hit];
+        if (isDoubleTap && item.tool == AnnotationTool.text) {
+          _startInlineText(point, editIndex: hit);
+        } else {
+          setState(() {
+            selectedAnnotationIndex = hit;
+            if (item.tool != AnnotationTool.mosaic &&
+                item.tool != AnnotationTool.blur) {
+              color = item.color;
+              strokeWidth = item.width;
+            }
+          });
+          focus.requestFocus();
+        }
+      } else if (selectedAnnotationIndex != null) {
+        setState(() => selectedAnnotationIndex = null);
+      }
+    }
+  }
+
+  void secondaryTap(Offset point) {
+    if (exporting) return;
+    if (editingText) {
+      _cancelInlineText();
+      return;
+    }
+    if (selection != null && !isImageMode) {
+      reset();
+    } else {
+      widget.onCancel();
+    }
+  }
+
+  void chooseMode(String mode) {
+    if (editingText) _commitInlineText();
+    setState(() {
+      if (mode == 'mp4' || mode == 'mov') {
+        _savedVideoMode = mode;
+      }
+      selectedAction = mode;
+      error = null;
+      if (liveSelection) {
+        tool = null;
+      }
+    });
+  }
+
+  void selectTool(AnnotationTool next) {
+    if (editingText && next != AnnotationTool.text) {
+      _commitInlineText();
+    }
+    setState(() {
+      if (next == AnnotationTool.move) {
+        tool = tool == AnnotationTool.move ? null : AnnotationTool.move;
+      } else {
+        tool = tool == next ? null : next;
+        if (tool != null) selectedAnnotationIndex = null;
+      }
+    });
+  }
+
+  Future<void> startLive(String mode) async {
+    if (selection == null || exporting) return;
+    if (editingText) _commitInlineText(refocusEditor: false);
+    final actualMode = (mode == 'mp4' || mode == 'mov')
+        ? (Platform.isMacOS ? _savedVideoMode : 'mp4')
+        : mode;
+    setState(() {
+      exporting = true;
+      error = null;
+    });
+    final r = selection!;
+    try {
+      await widget.api.startLiveCapture(
+        LiveCaptureConfig(
+          sessionId: widget.session.sessionId,
+          displayId: widget.display.displayId,
+          rect: [r.left, r.top, r.width, r.height],
+          mode: actualMode,
+          systemAudio: (actualMode == 'mp4' || actualMode == 'mov')
+              ? recordAudio
+              : false,
+          microphone: (actualMode == 'mp4' || actualMode == 'mov')
+              ? recordMic
+              : false,
+          fps: (actualMode == 'mp4' || actualMode == 'mov') ? recordFps : 30,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        if (e is PlatformException && e.code == 'auto-scroll-permission') {
+          setState(() => exporting = false);
+          await showToolDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('允许自动滚动'),
+              content: const Text(
+                'Kacha 需要辅助功能权限才能自动滚动窗口。\n点击「前往授权」后，可直接拖动悬浮卡片中的 Kacha 图标添加到系统设置的「辅助功能」列表。',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    Navigator.pop(context);
+                    final api = widget.api;
+                    await widget.onCancel();
+                    try {
+                      await api.requestAutoScrollAccess();
+                      await api.showPermissionDragHelper('accessibility');
+                    } on PlatformException catch (err) {
+                      debugPrint(
+                        'Unable to open auto-scroll access: ${err.code}',
+                      );
+                    }
+                  },
+                  child: const Text('前往授权'),
+                ),
+              ],
+            ),
+          );
+          if (!mounted) return;
+          setState(() => error = e.message);
+          return;
+        }
+        setState(() {
+          error = e is PlatformException ? e.message : e.toString();
+          exporting = false;
+        });
+      }
+    }
+  }
+
+  void hover(Offset point) {
+    if (exporting) return;
+    final p = clamp(point);
+    if (selection == null && origin == null) {
+      setState(() {
+        cursor = p;
+        hasCursor = true;
+        candidates = regionsAt(regions, cursor, bounds);
+        candidateIndex = 0;
+      });
+      sample(cursor);
+    } else if (cursor != p) {
+      setState(() {
+        cursor = p;
+        hasCursor = true;
+      });
+    }
   }
 
   void confirmCandidate([Offset? point]) {
     if (exporting || selection != null || origin != null) return;
-    // Taps can arrive without a hover (trackpad, touch, or freshly opened editor).
     if (point != null && (!hasCursor || (point - cursor).distance > 2)) {
       hover(point);
     }
@@ -297,26 +546,25 @@ class _CaptureEditorState extends State<CaptureEditor> {
         widget.display.devicePixelRatio,
       );
       patch = null;
+      copiedHex = null;
     });
     lock(true);
   }
 
   void _refresh() {
     if (mounted) {
+      if (selectedAnnotationIndex != null &&
+          selectedAnnotationIndex! >= history.items.length) {
+        selectedAnnotationIndex = null;
+      }
       setState(() {});
       updatePrivacyPreview();
     }
   }
 
-  @override
-  void dispose() {
-    history.dispose();
-    focus.dispose();
-    super.dispose();
-  }
-
   Offset clamp(Offset p) =>
       Offset(p.dx.clamp(0, bounds.width), p.dy.clamp(0, bounds.height));
+
   Future<void> lock(bool value) async {
     try {
       await widget.api.setSelectionLocked(value);
@@ -325,32 +573,164 @@ class _CaptureEditorState extends State<CaptureEditor> {
     }
   }
 
+  _ResizeHandle? _hitTestHandle(Rect crop, Offset p) {
+    const cornerRadius = 11.0;
+    const edgeTolerance = 8.0;
+    if ((crop.topLeft - p).distance <= cornerRadius) {
+      return _ResizeHandle.topLeft;
+    }
+    if ((crop.topRight - p).distance <= cornerRadius) {
+      return _ResizeHandle.topRight;
+    }
+    if ((crop.bottomLeft - p).distance <= cornerRadius) {
+      return _ResizeHandle.bottomLeft;
+    }
+    if ((crop.bottomRight - p).distance <= cornerRadius) {
+      return _ResizeHandle.bottomRight;
+    }
+    if (p.dx >= crop.left &&
+        p.dx <= crop.right &&
+        (p.dy - crop.top).abs() <= edgeTolerance) {
+      return _ResizeHandle.top;
+    }
+    if (p.dx >= crop.left &&
+        p.dx <= crop.right &&
+        (p.dy - crop.bottom).abs() <= edgeTolerance) {
+      return _ResizeHandle.bottom;
+    }
+    if (p.dy >= crop.top &&
+        p.dy <= crop.bottom &&
+        (p.dx - crop.left).abs() <= edgeTolerance) {
+      return _ResizeHandle.left;
+    }
+    if (p.dy >= crop.top &&
+        p.dy <= crop.bottom &&
+        (p.dx - crop.right).abs() <= edgeTolerance) {
+      return _ResizeHandle.right;
+    }
+    return null;
+  }
+
+  MouseCursor _cursorFor(Offset p) {
+    final crop = selection;
+    if (crop == null || origin != null) return SystemMouseCursors.precise;
+    if (draggingSelection || draggingAnnotationIndex != null) {
+      return SystemMouseCursors.grabbing;
+    }
+    final activeHandle = resizeHandle ?? _hitTestHandle(crop, p);
+    if (activeHandle != null) {
+      return switch (activeHandle) {
+        _ResizeHandle.topLeft ||
+        _ResizeHandle.bottomRight => SystemMouseCursors.resizeUpLeftDownRight,
+        _ResizeHandle.topRight ||
+        _ResizeHandle.bottomLeft => SystemMouseCursors.resizeUpRightDownLeft,
+        _ResizeHandle.top ||
+        _ResizeHandle.bottom => SystemMouseCursors.resizeUpDown,
+        _ResizeHandle.left ||
+        _ResizeHandle.right => SystemMouseCursors.resizeLeftRight,
+      };
+    }
+    if (crop.contains(p)) {
+      if (!liveSelection && (tool == null || tool == AnnotationTool.move)) {
+        if (_hitTestAnnotation(p) != null) return SystemMouseCursors.move;
+        return SystemMouseCursors.grab;
+      }
+      if (liveSelection) return SystemMouseCursors.grab;
+      if (tool == AnnotationTool.text) {
+        final hit = _hitTestAnnotation(p);
+        if (hit != null && history.items[hit].tool == AnnotationTool.text) {
+          return SystemMouseCursors.move;
+        }
+        return SystemMouseCursors.text;
+      }
+    }
+    return SystemMouseCursors.precise;
+  }
+
   void begin(DragStartDetails e) {
     if (exporting) return;
+    if (editingText) _commitInlineText();
     final p = clamp(e.localPosition);
     if (selection == null) {
       setState(() {
         origin = p;
         candidates = [];
         patch = null;
+        copiedHex = null;
       });
       lock(true);
-    } else {
-      final corners = [
-        selection!.topLeft,
-        selection!.topRight,
-        selection!.bottomLeft,
-        selection!.bottomRight,
-      ];
-      final corner = corners.indexWhere((c) => (c - p).distance <= 10);
-      if (corner >= 0 ||
-          (tool == AnnotationTool.move && selection!.contains(p))) {
-        transformStart = selection;
+      return;
+    }
+    final crop = selection!;
+    final handle = _hitTestHandle(crop, p);
+    if (handle != null) {
+      setState(() {
+        transformStart = crop;
         transformOrigin = p;
-        resizeCorner = corner >= 0 ? corner : null;
-      } else if (selection!.contains(p) && tool != AnnotationTool.text) {
-        draft = [p];
+        resizeHandle = handle;
+      });
+      return;
+    }
+    final isMoveMode =
+        liveSelection || tool == null || tool == AnnotationTool.move;
+    if (crop.contains(p)) {
+      if (isMoveMode) {
+        if (!liveSelection) {
+          int? hit = _hitTestAnnotation(p);
+          if (hit == null &&
+              selectedAnnotationIndex != null &&
+              selectedAnnotationIndex! < history.items.length &&
+              history.items[selectedAnnotationIndex!]
+                  .bounds()
+                  .inflate(6)
+                  .contains(p)) {
+            hit = selectedAnnotationIndex;
+          }
+          if (hit != null) {
+            final target = history.items[hit];
+            setState(() {
+              selectedAnnotationIndex = hit;
+              draggingAnnotationIndex = hit;
+              draggingAnnotationStart = target;
+              draggingAnnotationOrigin = p;
+              draggingAnnotationPreview = target;
+            });
+            return;
+          }
+        }
+        setState(() {
+          selectedAnnotationIndex = null;
+          transformStart = crop;
+          transformOrigin = p;
+          resizeHandle = null;
+          draggingSelection = true;
+        });
+      } else if (tool == AnnotationTool.text && !liveSelection) {
+        // Allow dragging an existing text annotation directly while in text tool.
+        final hit = _hitTestAnnotation(p);
+        if (hit != null && history.items[hit].tool == AnnotationTool.text) {
+          final target = history.items[hit];
+          setState(() {
+            selectedAnnotationIndex = hit;
+            draggingAnnotationIndex = hit;
+            draggingAnnotationStart = target;
+            draggingAnnotationOrigin = p;
+            draggingAnnotationPreview = target;
+          });
+        }
+      } else if (tool != AnnotationTool.text) {
+        setState(() {
+          selectedAnnotationIndex = null;
+          draft = [p];
+        });
       }
+    } else if (!isImageMode && history.items.isEmpty) {
+      // Allow starting a fresh drag selection directly outside when unannotated.
+      setState(() {
+        selection = null;
+        origin = p;
+        candidates = [];
+      });
     }
   }
 
@@ -359,9 +739,15 @@ class _CaptureEditorState extends State<CaptureEditor> {
     final p = clamp(e.localPosition);
     setState(() {
       cursor = p;
-      if (transformStart != null) {
+      if (draggingAnnotationIndex != null &&
+          draggingAnnotationStart != null &&
+          draggingAnnotationOrigin != null) {
+        final delta = p - draggingAnnotationOrigin!;
+        draggingAnnotationPreview = draggingAnnotationStart!.translated(delta);
+      } else if (transformStart != null) {
         final r = transformStart!;
-        if (resizeCorner == null) {
+        final handle = resizeHandle;
+        if (handle == null) {
           final delta = p - transformOrigin!;
           selection = r.shift(
             Offset(
@@ -370,13 +756,28 @@ class _CaptureEditorState extends State<CaptureEditor> {
             ),
           );
         } else {
-          final opposite = [
-            r.bottomRight,
-            r.bottomLeft,
-            r.topRight,
-            r.topLeft,
-          ][resizeCorner!];
-          selection = Rect.fromPoints(opposite, p);
+          selection = switch (handle) {
+            _ResizeHandle.topLeft => Rect.fromPoints(r.bottomRight, p),
+            _ResizeHandle.topRight => Rect.fromPoints(r.bottomLeft, p),
+            _ResizeHandle.bottomLeft => Rect.fromPoints(r.topRight, p),
+            _ResizeHandle.bottomRight => Rect.fromPoints(r.topLeft, p),
+            _ResizeHandle.top => Rect.fromPoints(
+              Offset(r.left, r.bottom),
+              Offset(r.right, p.dy),
+            ),
+            _ResizeHandle.bottom => Rect.fromPoints(
+              Offset(r.left, r.top),
+              Offset(r.right, p.dy),
+            ),
+            _ResizeHandle.left => Rect.fromPoints(
+              Offset(r.right, r.top),
+              Offset(p.dx, r.bottom),
+            ),
+            _ResizeHandle.right => Rect.fromPoints(
+              Offset(r.left, r.top),
+              Offset(p.dx, r.bottom),
+            ),
+          };
         }
       } else if (origin != null) {
         selection = Rect.fromPoints(origin!, p);
@@ -388,7 +789,25 @@ class _CaptureEditorState extends State<CaptureEditor> {
 
   void end(DragEndDetails e) {
     if (exporting) return;
+    if (draggingAnnotationIndex != null) {
+      final idx = draggingAnnotationIndex!;
+      final moved = draggingAnnotationPreview;
+      final start = draggingAnnotationStart;
+      setState(() {
+        draggingAnnotationIndex = null;
+        draggingAnnotationStart = null;
+        draggingAnnotationOrigin = null;
+        draggingAnnotationPreview = null;
+      });
+      if (moved != null &&
+          start != null &&
+          moved.points.first != start.points.first) {
+        history.replaceAt(idx, moved);
+      }
+      return;
+    }
     setState(() {
+      draggingSelection = false;
       if (transformStart != null) {
         selection = pixelAlignedCrop(
           selection!,
@@ -400,7 +819,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
         }
         transformStart = null;
         transformOrigin = null;
-        resizeCorner = null;
+        resizeHandle = null;
       } else if (origin != null) {
         selection = pixelAlignedCrop(
           selection ?? Rect.zero,
@@ -412,8 +831,15 @@ class _CaptureEditorState extends State<CaptureEditor> {
           lock(false);
         }
         origin = null;
-      } else if (draft.length > 1) {
-        history.add(Annotation(tool: tool, points: draft, color: color));
+      } else if (draft.length > 1 && tool != null) {
+        history.add(
+          Annotation(
+            tool: tool!,
+            points: draft,
+            color: color,
+            width: strokeWidth,
+          ),
+        );
       }
       draft = [];
     });
@@ -421,7 +847,8 @@ class _CaptureEditorState extends State<CaptureEditor> {
 
   Future<void> sample(Offset point) async {
     cursor = point;
-    if (sampling ||
+    if (isImageMode ||
+        sampling ||
         exporting ||
         DateTime.now().difference(lastSample).inMilliseconds < 45) {
       return;
@@ -445,6 +872,7 @@ class _CaptureEditorState extends State<CaptureEditor> {
   }
 
   Future<void> export(String action) async {
+    if (editingText) _commitInlineText(refocusEditor: false);
     final crop = selection;
     if (crop == null || crop.isEmpty || exporting) return;
     setState(() {
@@ -475,7 +903,24 @@ class _CaptureEditorState extends State<CaptureEditor> {
         ),
       );
       if (path != null && mounted) {
-        await widget.onComplete(path, action, widget.display.devicePixelRatio);
+        final pinBounds = isImageMode
+            ? null
+            : [
+                widget.display.logicalX,
+                widget.display.logicalY,
+                widget.display.logicalWidth,
+                widget.display.logicalHeight,
+                crop.left,
+                crop.top,
+                crop.width,
+                crop.height,
+              ];
+        await widget.onComplete(
+          path,
+          action,
+          widget.display.devicePixelRatio,
+          pinBounds,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -489,10 +934,24 @@ class _CaptureEditorState extends State<CaptureEditor> {
   }
 
   void reset() {
+    if (editingText) _cancelInlineText();
+    selectedAnnotationIndex = null;
+    draggingAnnotationIndex = null;
+    draggingAnnotationPreview = null;
+    if (isImageMode) {
+      setState(() {
+        selection = Rect.fromLTWH(0, 0, bounds.width, bounds.height);
+        draft = [];
+        history.clear();
+        tool = null;
+      });
+      return;
+    }
     setState(() {
       selection = null;
       draft = [];
       origin = null;
+      tool = null;
       history.clear();
       candidates = hasCursor ? regionsAt(regions, cursor, bounds) : [];
       candidateIndex = 0;
@@ -500,8 +959,33 @@ class _CaptureEditorState extends State<CaptureEditor> {
     lock(false);
   }
 
+  void _copyHoverHex() {
+    final hex = patch?.centerHex;
+    if (hex == null) return;
+    Clipboard.setData(ClipboardData(text: hex));
+    _copiedHexTimer?.cancel();
+    setState(() => copiedHex = hex);
+    _copiedHexTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => copiedHex = null);
+    });
+  }
+
   KeyEventResult key(KeyEvent e) {
-    if (e is! KeyDownEvent || exporting || editingText) {
+    if (e is! KeyDownEvent || exporting) {
+      return KeyEventResult.ignored;
+    }
+    if (editingText) {
+      final ctrl =
+          HardwareKeyboard.instance.isMetaPressed ||
+          HardwareKeyboard.instance.isControlPressed;
+      if (e.logicalKey == LogicalKeyboardKey.escape) {
+        _cancelInlineText();
+        return KeyEventResult.handled;
+      }
+      if (ctrl && e.logicalKey == LogicalKeyboardKey.enter) {
+        _commitInlineText();
+        return KeyEventResult.handled;
+      }
       return KeyEventResult.ignored;
     }
     final ctrl =
@@ -509,6 +993,10 @@ class _CaptureEditorState extends State<CaptureEditor> {
         HardwareKeyboard.instance.isControlPressed;
     if (e.logicalKey == LogicalKeyboardKey.escape) {
       widget.onCancel();
+    } else if ((e.logicalKey == LogicalKeyboardKey.delete ||
+            e.logicalKey == LogicalKeyboardKey.backspace) &&
+        selectedAnnotationIndex != null) {
+      _deleteSelectedAnnotation();
     } else if (e.logicalKey == LogicalKeyboardKey.tab && selection == null) {
       if (candidates.isNotEmpty) {
         setState(
@@ -518,13 +1006,16 @@ class _CaptureEditorState extends State<CaptureEditor> {
               candidates.length,
         );
       }
+    } else if (selection == null &&
+        !ctrl &&
+        e.logicalKey == LogicalKeyboardKey.keyC &&
+        patch != null) {
+      _copyHoverHex();
     } else if (e.logicalKey == LogicalKeyboardKey.enter) {
       if (selection == null) {
         confirmCandidate();
       } else {
-        ['scroll', 'mp4', 'mov', 'gif'].contains(selectedAction)
-            ? startLive(selectedAction)
-            : export(selectedAction);
+        liveSelection ? startLive(selectedAction) : export(selectedAction);
       }
     } else if (ctrl && e.logicalKey == LogicalKeyboardKey.keyZ) {
       HardwareKeyboard.instance.isShiftPressed
@@ -540,318 +1031,806 @@ class _CaptureEditorState extends State<CaptureEditor> {
     return KeyEventResult.handled;
   }
 
+  Widget _buildCanvasStack(Rect? crop, CaptureRegion? preview) {
+    final activeDraft = draft.length > 1 && tool != null
+        ? Annotation(
+            tool: tool!,
+            points: draft,
+            color: color,
+            width: strokeWidth,
+          )
+        : null;
+    final inlinePos = inlineTextPos;
+    return SizedBox(
+      width: bounds.width,
+      height: bounds.height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Texture(
+              textureId: redactedTexture ?? widget.display.textureId,
+              filterQuality: FilterQuality.medium,
+            ),
+          ),
+          Positioned.fill(
+            child: MouseRegion(
+              cursor: _cursorFor(cursor),
+              onEnter: (e) => hover(e.localPosition),
+              onHover: (e) => hover(e.localPosition),
+              onExit: (_) {
+                if (selection == null && origin == null) {
+                  setState(() {
+                    candidates = [];
+                    patch = null;
+                    hasCursor = false;
+                  });
+                }
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (e) => tap(e.localPosition),
+                onSecondaryTapUp: (e) => secondaryTap(e.localPosition),
+                dragStartBehavior: DragStartBehavior.down,
+                onPanStart: begin,
+                onPanUpdate: update,
+                onPanEnd: end,
+                onPanCancel: () {
+                  if (origin != null) {
+                    reset();
+                  } else {
+                    setState(() {
+                      draft = [];
+                      draggingSelection = false;
+                      draggingAnnotationIndex = null;
+                      draggingAnnotationStart = null;
+                      draggingAnnotationOrigin = null;
+                      draggingAnnotationPreview = null;
+                      transformStart = null;
+                      resizeHandle = null;
+                    });
+                  }
+                },
+                child: CustomPaint(
+                  painter: _EditorPainter(
+                    selection:
+                        crop ?? (preview == null ? null : regionRect(preview)),
+                    preview: preview != null,
+                    items: history.items,
+                    draft: activeDraft,
+                    isImageMode: isImageMode,
+                    selectedIndex: selectedAnnotationIndex,
+                    hiddenIndex: editingAnnotationIndex,
+                    draggingIndex: draggingAnnotationIndex,
+                    draggingPreview: draggingAnnotationPreview,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (inlinePos != null && crop != null)
+            Positioned(
+              left: inlinePos.dx - 23,
+              top: inlinePos.dy - 5,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: 128,
+                  maxWidth: math.max(138, crop.right - inlinePos.dx + 22),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    border: Border.all(color: ToolStyle.accent, width: 1.2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      MouseRegion(
+                        cursor: SystemMouseCursors.grab,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onPanUpdate: (details) {
+                            setState(() {
+                              final next = inlineTextPos! + details.delta;
+                              inlineTextPos = Offset(
+                                next.dx.clamp(
+                                  crop.left + 4,
+                                  math.max(crop.left + 4, crop.right - 32),
+                                ),
+                                next.dy.clamp(
+                                  crop.top + 4,
+                                  math.max(crop.top + 4, crop.bottom - 24),
+                                ),
+                              );
+                            });
+                          },
+                          child: const SizedBox(
+                            width: 18,
+                            height: 22,
+                            child: Tooltip(
+                              message: '拖动位置',
+                              child: Icon(
+                                Icons.drag_indicator,
+                                size: 15,
+                                color: ToolStyle.accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: IntrinsicWidth(
+                          child: TextField(
+                            controller: textController,
+                            focusNode: textFocus,
+                            autofocus: true,
+                            minLines: 1,
+                            maxLines: 6,
+                            maxLength: 500,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: strokeWidth * 6,
+                              fontWeight: FontWeight.w600,
+                              height: 1.25,
+                            ),
+                            cursorColor: ToolStyle.accent,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              counterText: '',
+                              filled: false,
+                              hintText: '输入文字…',
+                              hintStyle: TextStyle(
+                                color: color.withValues(alpha: 0.55),
+                                fontSize: strokeWidth * 6,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      InkWell(
+                        onTap: _commitInlineText,
+                        borderRadius: BorderRadius.circular(4),
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.check,
+                            size: 15,
+                            color: ToolStyle.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToolbar(Rect? crop) {
+    final isVideoMode = selectedAction == 'mp4' || selectedAction == 'mov';
+    final isPreSelection = crop == null;
+    final showModes = !isImageMode && widget.caps.liveCapture == true;
+
+    return Material(
+      color: ToolStyle.surface.withValues(alpha: 0.96),
+      elevation: 12,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ToolStyle.radius),
+        side: const BorderSide(color: ToolStyle.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 2,
+          runSpacing: 4,
+          children: [
+            if (showModes) ...[
+              _modeChip(
+                Icons.crop_free,
+                '区域截图',
+                selected: !liveSelection,
+                compact: !isPreSelection,
+                onTap: () => chooseMode('copy'),
+              ),
+              _modeChip(
+                Icons.unfold_more,
+                '长截图',
+                selected: selectedAction == 'scroll',
+                compact: !isPreSelection,
+                onTap: () => chooseMode('scroll'),
+              ),
+              _modeChip(
+                Icons.videocam_outlined,
+                '录屏',
+                selected: isVideoMode,
+                compact: !isPreSelection,
+                onTap: () =>
+                    chooseMode(Platform.isMacOS ? _savedVideoMode : 'mp4'),
+              ),
+              _modeChip(
+                Icons.gif_box_outlined,
+                'GIF',
+                selected: selectedAction == 'gif',
+                compact: !isPreSelection,
+                onTap: () => chooseMode('gif'),
+              ),
+            ],
+
+            // Before selection: only keep capture/scroll/record/GIF + cancel.
+            if (isPreSelection) ...[
+              if (showModes) _divider(),
+              button(Icons.close, '取消 Esc', widget.onCancel),
+            ],
+
+            // After selection: screenshot editing tools & actions.
+            if (!isPreSelection && !liveSelection) ...[
+              if (showModes) _divider(),
+              button(
+                Icons.open_with,
+                '移动选区',
+                () => selectTool(AnnotationTool.move),
+                selected: tool == null || tool == AnnotationTool.move,
+              ),
+              button(
+                Icons.crop_square,
+                '方框',
+                () => selectTool(AnnotationTool.rectangle),
+                selected: tool == AnnotationTool.rectangle,
+              ),
+              button(
+                Icons.north_east,
+                '箭头',
+                () => selectTool(AnnotationTool.arrow),
+                selected: tool == AnnotationTool.arrow,
+              ),
+              button(
+                Icons.edit_outlined,
+                '画笔',
+                () => selectTool(AnnotationTool.pen),
+                selected: tool == AnnotationTool.pen,
+              ),
+              button(
+                Icons.title,
+                '文字标注',
+                () => selectTool(AnnotationTool.text),
+                selected: tool == AnnotationTool.text,
+              ),
+              button(
+                Icons.grid_on,
+                '马赛克',
+                () => selectTool(AnnotationTool.mosaic),
+                selected: tool == AnnotationTool.mosaic,
+              ),
+              button(
+                Icons.blur_on,
+                '模糊',
+                () => selectTool(AnnotationTool.blur),
+                selected: tool == AnnotationTool.blur,
+              ),
+              _divider(),
+              for (var i = 0; i < _strokeWidths.length; i++)
+                Tooltip(
+                  message: ['细', '中', '粗'][i],
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: exporting
+                        ? null
+                        : () {
+                            setState(() => strokeWidth = _strokeWidths[i]);
+                            if (!editingText &&
+                                selectedAnnotationIndex != null) {
+                              _updateSelectedStyle(nextWidth: _strokeWidths[i]);
+                            }
+                          },
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: strokeWidth == _strokeWidths[i]
+                            ? Colors.white12
+                            : Colors.transparent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Container(
+                        width: 5.0 + i * 3,
+                        height: 5.0 + i * 3,
+                        decoration: BoxDecoration(
+                          color: strokeWidth == _strokeWidths[i]
+                              ? ToolStyle.accent
+                              : Colors.white70,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 2),
+              for (final c in _colors)
+                Tooltip(
+                  message: '标注颜色',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: exporting
+                        ? null
+                        : () {
+                            setState(() => color = c);
+                            if (!editingText &&
+                                selectedAnnotationIndex != null) {
+                              _updateSelectedStyle(nextColor: c);
+                            }
+                          },
+                    child: Container(
+                      width: 19,
+                      height: 19,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: color == c ? ToolStyle.accent : Colors.white30,
+                          width: color == c ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              _divider(),
+              if (selectedAnnotationIndex != null)
+                button(
+                  Icons.delete_outline,
+                  '删除选中 Delete',
+                  _deleteSelectedAnnotation,
+                ),
+              button(
+                Icons.undo,
+                '撤销 ⌘Z',
+                history.canUndo ? history.undo : null,
+              ),
+              button(
+                Icons.redo,
+                '重做 ⌘⇧Z',
+                history.canRedo ? history.redo : null,
+              ),
+              button(Icons.restart_alt, isImageMode ? '清除标注' : '重新框选', reset),
+              _divider(),
+              if (widget.caps.ocr)
+                button(Icons.text_fields, '提取文字', () => export('ocr')),
+              if (widget.caps.settings == true)
+                button(
+                  Icons.auto_awesome_outlined,
+                  '询问 AI',
+                  () => export('ai'),
+                ),
+              if (widget.caps.pin)
+                button(Icons.push_pin_outlined, '贴图', () => export('pin')),
+              button(
+                Icons.download_outlined,
+                '保存 PNG ⌘S',
+                () => export('save'),
+              ),
+              button(Icons.close, '取消 Esc', widget.onCancel),
+              const SizedBox(width: 4),
+              FilledButton.icon(
+                onPressed: exporting ? null : () => export(selectedAction),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                ),
+                icon: exporting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check, size: 17),
+                label: Text(switch (selectedAction) {
+                  'ocr' => '提取文字',
+                  'pin' => '置顶',
+                  'ai' => '询问 AI',
+                  'save' => '保存',
+                  _ => '复制',
+                }),
+              ),
+            ],
+
+            // After selection: scroll / recording inline options & start button.
+            if (!isPreSelection && liveSelection) ...[
+              _divider(),
+              if (isVideoMode) ...[
+                _optionToggle(
+                  Icons.volume_up_outlined,
+                  '系统音',
+                  recordAudio,
+                  () => setState(() {
+                    recordAudio = !recordAudio;
+                    _savedSystemAudio = recordAudio;
+                  }),
+                ),
+                _optionToggle(
+                  Icons.mic_none_outlined,
+                  '麦克风',
+                  recordMic,
+                  () => setState(() {
+                    recordMic = !recordMic;
+                    _savedMicrophone = recordMic;
+                  }),
+                ),
+                _optionToggle(
+                  Icons.speed,
+                  '60fps',
+                  recordFps == 60,
+                  () => setState(() {
+                    recordFps = recordFps == 60 ? 30 : 60;
+                    _savedFps = recordFps;
+                  }),
+                ),
+                if (Platform.isMacOS)
+                  _optionToggle(
+                    Icons.movie_outlined,
+                    _savedVideoMode.toUpperCase(),
+                    _savedVideoMode == 'mov',
+                    () => setState(() {
+                      _savedVideoMode = _savedVideoMode == 'mp4'
+                          ? 'mov'
+                          : 'mp4';
+                      selectedAction = _savedVideoMode;
+                    }),
+                  ),
+                _divider(),
+              ],
+              button(Icons.restart_alt, '重新框选', reset),
+              button(Icons.close, '取消 Esc', widget.onCancel),
+              const SizedBox(width: 4),
+              FilledButton.icon(
+                onPressed: exporting ? null : () => startLive(selectedAction),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                ),
+                icon: exporting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        selectedAction == 'scroll'
+                            ? Icons.unfold_more
+                            : Icons.fiber_manual_record,
+                        size: 16,
+                      ),
+                label: Text(selectedAction == 'scroll' ? '开始自动长截图' : '开始录制'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _modeChip(
+    IconData icon,
+    String label, {
+    required bool selected,
+    required bool compact,
+    required VoidCallback onTap,
+  }) {
+    if (compact) {
+      return button(icon, label, onTap, selected: selected);
+    }
+    return InkWell(
+      onTap: exporting ? null : onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? Colors.white12 : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: selected
+                ? ToolStyle.accent.withValues(alpha: 0.65)
+                : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 17,
+              color: selected ? ToolStyle.accent : Colors.white,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? ToolStyle.accent : Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _optionToggle(
+    IconData icon,
+    String label,
+    bool active,
+    VoidCallback onTap,
+  ) => InkWell(
+    onTap: exporting ? null : onTap,
+    borderRadius: BorderRadius.circular(8),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: active
+            ? ToolStyle.primary.withValues(alpha: 0.45)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: active
+              ? ToolStyle.accent.withValues(alpha: 0.6)
+              : ToolStyle.border,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 15,
+            color: active ? ToolStyle.accent : ToolStyle.secondary,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: active ? Colors.white : ToolStyle.secondary,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _divider() => Container(
+    width: 1,
+    height: 20,
+    margin: const EdgeInsets.symmetric(horizontal: 4),
+    color: ToolStyle.border,
+  );
+
   @override
   Widget build(BuildContext context) {
     final crop = selection;
     final preview = crop == null && origin == null ? candidate : null;
+    final activeRect = crop ?? (preview == null ? null : regionRect(preview));
+
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: isImageMode ? const Color(0xFF151B17) : Colors.black,
       body: Focus(
         focusNode: focus,
         onKeyEvent: (_, e) => key(e),
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              top: 0,
-              width: widget.display.logicalWidth,
-              height: widget.display.logicalHeight,
-              child: Texture(
-                textureId: redactedTexture ?? widget.display.textureId,
-                filterQuality: FilterQuality.none,
-              ),
-            ),
-            Positioned.fill(
-              child: MouseRegion(
-                cursor: SystemMouseCursors.precise,
-                onEnter: (e) => hover(e.localPosition),
-                onHover: (e) => hover(e.localPosition),
-                onExit: (_) {
-                  if (selection == null && origin == null) {
-                    setState(() {
-                      candidates = [];
-                      patch = null;
-                      hasCursor = false;
-                    });
-                  }
-                },
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (e) => tap(e.localPosition),
-                  dragStartBehavior: DragStartBehavior.down,
-                  onPanStart: begin,
-                  onPanUpdate: update,
-                  onPanEnd: end,
-                  onPanCancel: () {
-                    if (origin != null) {
-                      reset();
-                    } else {
-                      setState(() => draft = []);
-                    }
-                  },
-                  child: CustomPaint(
-                    painter: _EditorPainter(
-                      selection:
-                          crop ??
-                          (preview == null ? null : regionRect(preview)),
-                      preview: preview != null,
-                      items: history.items,
-                      draft: draft.length > 1
-                          ? Annotation(tool: tool, points: draft, color: color)
-                          : null,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (crop != null)
-              Positioned(
-                left: crop.left.clamp(8, math.max(8, bounds.width - 180)),
-                top: math.max(8, crop.top - 34),
-                child: _pill(
-                  Text(
-                    '${(crop.width * widget.display.devicePixelRatio).round()} × ${(crop.height * widget.display.devicePixelRatio).round()} px',
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                ),
-              ),
-            if (origin == null)
-              Positioned(
-                left: 12,
-                right: 12,
-                top: crop == null
-                    ? null
-                    : (crop.bottom + 12).clamp(
-                        12,
-                        math.max(12, bounds.height - 120),
-                      ),
-                bottom: crop == null ? 24 : null,
-                child: Center(
-                  child: Material(
-                    color: ToolStyle.surface,
-                    elevation: 10,
-                    borderRadius: BorderRadius.circular(ToolStyle.radius),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 7,
-                      ),
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 2,
-                        children: [
-                          if (widget.caps.liveCapture == true &&
-                              widget.display.displayId != 'image') ...[
-                            button(
-                              Icons.crop_free,
-                              '区域截图',
-                              () => setState(() => selectedAction = 'copy'),
-                              selected: !liveSelection,
-                            ),
-                            button(
-                              Icons.unfold_more,
-                              '长截图',
-                              () => chooseLiveMode('scroll'),
-                              selected: selectedAction == 'scroll',
-                            ),
-                            button(
-                              Icons.videocam_outlined,
-                              '录屏',
-                              () => chooseLiveMode('mp4'),
-                              selected: selectedAction == 'mp4',
-                            ),
-                            button(
-                              Icons.gif_box_outlined,
-                              'GIF',
-                              () => chooseLiveMode('gif'),
-                              selected: selectedAction == 'gif',
-                            ),
-                          ],
-                          if (!liveSelection) ...[
-                            button(
-                              Icons.crop_square,
-                              '方框',
-                              () => setState(
-                                () => tool = AnnotationTool.rectangle,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final viewport = Size(constraints.maxWidth, constraints.maxHeight);
+            final scrollableImage =
+                isImageMode &&
+                (bounds.height > viewport.height - 96 ||
+                    bounds.width > viewport.width - 32);
+
+            double? toolbarTop;
+            double? toolbarBottom;
+            if (isImageMode || crop == null) {
+              toolbarBottom = 20;
+            } else {
+              const estimatedToolbarHeight = 64.0;
+              final below = crop.bottom + 12;
+              final above = crop.top - estimatedToolbarHeight - 12;
+              if (below + estimatedToolbarHeight <= viewport.height - 8) {
+                toolbarTop = below;
+              } else if (above >= 8) {
+                toolbarTop = above;
+              } else {
+                toolbarBottom = 18;
+              }
+            }
+
+            return Stack(
+              children: [
+                if (isImageMode)
+                  Positioned.fill(
+                    child: scrollableImage
+                        ? SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(16, 42, 16, 108),
+                            child: Center(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: _buildCanvasStack(crop, preview),
                               ),
-                              selected: tool == AnnotationTool.rectangle,
                             ),
-                            button(
-                              Icons.north_east,
-                              '箭头',
-                              () => setState(() => tool = AnnotationTool.arrow),
-                              selected: tool == AnnotationTool.arrow,
+                          )
+                        : Center(
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 72),
+                              child: _buildCanvasStack(crop, preview),
                             ),
-                            button(
-                              Icons.edit_outlined,
-                              '画笔',
-                              () => setState(() => tool = AnnotationTool.pen),
-                              selected: tool == AnnotationTool.pen,
-                            ),
-                            for (final entry in [
-                              (AnnotationTool.move, Icons.open_with, '移动选区'),
-                              (AnnotationTool.text, Icons.title, '文字标注'),
-                              (AnnotationTool.mosaic, Icons.grid_on, '马赛克'),
-                              (AnnotationTool.blur, Icons.blur_on, '模糊'),
-                            ])
-                              button(
-                                entry.$2,
-                                entry.$3,
-                                () => setState(() => tool = entry.$1),
-                                selected: tool == entry.$1,
-                              ),
-                            for (final c in [
-                              const Color(0xFFFF665C),
-                              const Color(0xFFFFD65C),
-                              const Color(0xFF56BAEF),
-                              Colors.white,
-                            ])
-                              Tooltip(
-                                message: '标注颜色',
-                                child: InkWell(
-                                  onTap: exporting
-                                      ? null
-                                      : () => setState(() => color = c),
-                                  child: Container(
-                                    width: 21,
-                                    height: 21,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: c,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: color == c
-                                            ? ToolStyle.accent
-                                            : Colors.transparent,
-                                        width: 3,
-                                      ),
-                                    ),
-                                  ),
+                          ),
+                  )
+                else
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    width: bounds.width,
+                    height: bounds.height,
+                    child: _buildCanvasStack(crop, preview),
+                  ),
+
+                // Dimension / region hint pill.
+                if (activeRect != null)
+                  Positioned(
+                    left: isImageMode
+                        ? 16
+                        : activeRect.left.clamp(
+                            8,
+                            math.max(8, viewport.width - 240),
+                          ),
+                    top: isImageMode
+                        ? 10
+                        : (activeRect.top >= 38
+                              ? activeRect.top - 32
+                              : activeRect.top + 8),
+                    child: IgnorePointer(
+                      child: _pill(
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (preview != null) ...[
+                              Text(
+                                regionLabel(preview),
+                                style: const TextStyle(
+                                  color: ToolStyle.accent,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            button(
-                              Icons.undo,
-                              '撤销 ⌘Z',
-                              history.canUndo ? history.undo : null,
-                            ),
-                            button(
-                              Icons.redo,
-                              '重做 ⌘⇧Z',
-                              history.canRedo ? history.redo : null,
-                            ),
-                          ],
-                          button(Icons.restart_alt, '重新框选', reset),
-                          if (liveSelection)
-                            button(
-                              Icons.open_with,
-                              '调整选区',
-                              () => setState(() => tool = AnnotationTool.move),
-                            ),
-                          if (!liveSelection && widget.caps.ocr)
-                            button(
-                              Icons.text_fields,
-                              '提取文字',
-                              crop == null ? null : () => export('ocr'),
-                            ),
-                          if (!liveSelection && widget.caps.pin)
-                            button(
-                              Icons.push_pin_outlined,
-                              '贴图',
-                              crop == null ? null : () => export('pin'),
-                            ),
-                          if (!liveSelection)
-                            button(
-                              Icons.download_outlined,
-                              '保存 PNG ⌘S',
-                              crop == null ? null : () => export('save'),
-                            ),
-                          button(Icons.close, '取消 Esc', widget.onCancel),
-                          const SizedBox(width: 5),
-                          FilledButton.icon(
-                            onPressed: exporting || crop == null
-                                ? null
-                                : () =>
-                                      [
-                                        'scroll',
-                                        'mp4',
-                                        'mov',
-                                        'gif',
-                                      ].contains(selectedAction)
-                                      ? startLive(selectedAction)
-                                      : export(selectedAction),
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 15,
+                              const Text(
+                                ' · ',
+                                style: TextStyle(
+                                  color: ToolStyle.secondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                            Text(
+                              '${(activeRect.width * widget.display.devicePixelRatio).round()} × ${(activeRect.height * widget.display.devicePixelRatio).round()} px',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
                               ),
                             ),
-                            icon: exporting
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.check, size: 17),
-                            label: Text(switch (selectedAction) {
-                              'scroll' => '开始自动长截图',
-                              'mp4' || 'mov' || 'gif' => '开始录制',
-                              'ocr' => '提取文字',
-                              'pin' => '置顶',
-                              _ => '复制',
-                            }),
-                          ),
-                        ],
+                            if (preview != null && candidates.length > 1)
+                              const Text(
+                                ' · Tab 切换',
+                                style: TextStyle(
+                                  color: ToolStyle.secondary,
+                                  fontSize: 10,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            if (patch != null && crop == null)
-              Positioned(
-                left: (cursor.dx + 22).clamp(
-                  8,
-                  math.max(8, bounds.width - 132),
-                ),
-                top: (cursor.dy + 22).clamp(
-                  8,
-                  math.max(8, bounds.height - 160),
-                ),
-                child: IgnorePointer(
-                  child: _pill(
-                    Column(
-                      children: [
-                        CustomPaint(
-                          size: const Size(99, 99),
-                          painter: _PixelPainter(patch!),
+
+                // Main toolbar.
+                if (origin == null)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    top: toolbarTop,
+                    bottom: toolbarBottom,
+                    child: Center(child: _buildToolbar(crop)),
+                  ),
+
+                // Pixel loupe & HEX picker (before selection).
+                if (patch != null && crop == null && !isImageMode)
+                  Positioned(
+                    left: (cursor.dx + 22).clamp(
+                      8,
+                      math.max(8, viewport.width - 136),
+                    ),
+                    top: (cursor.dy + 22).clamp(
+                      8,
+                      math.max(8, viewport.height - 178),
+                    ),
+                    child: IgnorePointer(
+                      child: _pill(
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CustomPaint(
+                              size: const Size(99, 99),
+                              painter: _PixelPainter(patch!),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              copiedHex != null
+                                  ? '已复制 $copiedHex'
+                                  : '${patch!.centerHex} · C 复制',
+                              style: TextStyle(
+                                color: copiedHex != null
+                                    ? ToolStyle.accent
+                                    : Colors.white,
+                                fontSize: 10,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 7),
-                        Text(
-                          patch!.centerHex,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            if (error != null)
-              Positioned(
-                bottom: 16,
-                left: 24,
-                right: 24,
-                child: _pill(
-                  Text(error!, style: const TextStyle(color: ToolStyle.error)),
-                ),
-              ),
-          ],
+
+                // Inline error banner (no toast/snackbar).
+                if (error != null)
+                  Positioned(
+                    top: 14,
+                    left: 24,
+                    right: 24,
+                    child: Center(
+                      child: _pill(
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                error!,
+                                style: const TextStyle(
+                                  color: ToolStyle.error,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () => setState(() => error = null),
+                              child: const Icon(
+                                Icons.close,
+                                size: 15,
+                                color: ToolStyle.secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -865,57 +1844,23 @@ class _CaptureEditorState extends State<CaptureEditor> {
   }) => IconButton(
     tooltip: tooltip,
     onPressed: exporting ? null : action,
-    icon: Icon(icon, size: 19),
+    visualDensity: VisualDensity.compact,
+    icon: Icon(icon, size: 18),
     color: selected ? ToolStyle.accent : Colors.white,
     disabledColor: Colors.white24,
     style: selected
-        ? IconButton.styleFrom(backgroundColor: Colors.white10)
+        ? IconButton.styleFrom(backgroundColor: Colors.white12)
         : null,
   );
+
   Widget _pill(Widget child) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     decoration: BoxDecoration(
-      color: ToolStyle.surface,
-      borderRadius: BorderRadius.circular(ToolStyle.radius),
+      color: ToolStyle.surface.withValues(alpha: 0.94),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: ToolStyle.border),
     ),
     child: child,
-  );
-}
-
-class _TextAnnotationDialog extends StatefulWidget {
-  const _TextAnnotationDialog();
-  @override
-  State<_TextAnnotationDialog> createState() => _TextAnnotationDialogState();
-}
-
-class _TextAnnotationDialogState extends State<_TextAnnotationDialog> {
-  final controller = TextEditingController();
-  @override
-  void dispose() {
-    controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('添加文字'),
-    content: TextField(
-      controller: controller,
-      autofocus: true,
-      maxLength: 500,
-      maxLines: 4,
-      decoration: const InputDecoration(hintText: '输入标注文字'),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, controller.text),
-        child: const Text('添加'),
-      ),
-    ],
   );
 }
 
@@ -925,11 +1870,73 @@ class _EditorPainter extends CustomPainter {
     required this.items,
     this.draft,
     this.preview = false,
+    this.isImageMode = false,
+    this.selectedIndex,
+    this.hiddenIndex,
+    this.draggingIndex,
+    this.draggingPreview,
   });
   final bool preview;
+  final bool isImageMode;
   final Rect? selection;
   final List<Annotation> items;
   final Annotation? draft;
+  final int? selectedIndex;
+  final int? hiddenIndex;
+  final int? draggingIndex;
+  final Annotation? draggingPreview;
+
+  void _paintPrivacyBox(Canvas canvas, Annotation item) {
+    final rect = Rect.fromPoints(item.points.first, item.points.last);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..color =
+            (item.tool == AnnotationTool.blur ? ToolStyle.accent : Colors.white)
+                .withValues(alpha: 0.22),
+    );
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..color = ToolStyle.accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  void _paintSelectionOutline(Canvas canvas, Rect rect) {
+    final box = rect.inflate(5);
+    canvas.drawRect(
+      box,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.5)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+    canvas.drawRect(
+      box,
+      Paint()
+        ..color = ToolStyle.accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+    final fill = Paint()..color = Colors.white;
+    final stroke = Paint()
+      ..color = ToolStyle.primary
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    for (final corner in [
+      box.topLeft,
+      box.topRight,
+      box.bottomLeft,
+      box.bottomRight,
+    ]) {
+      final dot = Rect.fromCenter(center: corner, width: 6, height: 6);
+      canvas.drawRect(dot, fill);
+      canvas.drawRect(dot, stroke);
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final shade = Path()..addRect(Offset.zero & size);
@@ -937,36 +1944,71 @@ class _EditorPainter extends CustomPainter {
       shade.addRect(crop);
       shade.fillType = PathFillType.evenOdd;
     }
-    canvas.drawPath(
-      shade,
-      Paint()..color = Colors.black.withValues(alpha: .42),
-    );
+    if (!isImageMode || selection != (Offset.zero & size)) {
+      canvas.drawPath(
+        shade,
+        Paint()..color = Colors.black.withValues(alpha: .42),
+      );
+    }
     if (selection case final crop?) {
       canvas.save();
       canvas.clipRect(crop);
-      for (final item in items) {
-        item.paint(canvas);
+      Annotation? selectedItem;
+      for (var i = 0; i < items.length; i++) {
+        if (i == hiddenIndex) continue;
+        final item = (i == draggingIndex && draggingPreview != null)
+            ? draggingPreview!
+            : items[i];
+        if (i == draggingIndex &&
+            (item.tool == AnnotationTool.mosaic ||
+                item.tool == AnnotationTool.blur)) {
+          _paintPrivacyBox(canvas, item);
+        } else {
+          item.paint(canvas);
+        }
+        if (i == selectedIndex) selectedItem = item;
       }
-      draft?.paint(canvas);
+      if (draft case final d?) {
+        if (d.tool == AnnotationTool.mosaic || d.tool == AnnotationTool.blur) {
+          _paintPrivacyBox(canvas, d);
+        } else {
+          d.paint(canvas);
+        }
+      }
+      if (selectedItem != null && selectedIndex != hiddenIndex) {
+        _paintSelectionOutline(canvas, selectedItem.bounds());
+      }
       canvas.restore();
       canvas.drawRect(
         crop,
         Paint()
           ..color = ToolStyle.accent
           ..style = PaintingStyle.stroke
-          ..strokeWidth = preview ? 2 : 1,
+          ..strokeWidth = preview ? 2 : 1.5,
       );
       if (!preview) {
-        for (final p in [
+        final handles = [
           crop.topLeft,
+          crop.topCenter,
           crop.topRight,
-          crop.bottomLeft,
+          crop.centerRight,
           crop.bottomRight,
-        ]) {
-          canvas.drawRect(
-            Rect.fromCenter(center: p, width: 6, height: 6),
-            Paint()..color = Colors.white,
+          crop.bottomCenter,
+          crop.bottomLeft,
+          crop.centerLeft,
+        ];
+        final fill = Paint()..color = Colors.white;
+        final stroke = Paint()
+          ..color = ToolStyle.primary
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2;
+        for (final p in handles) {
+          final r = RRect.fromRectAndRadius(
+            Rect.fromCenter(center: p, width: 7, height: 7),
+            const Radius.circular(2),
           );
+          canvas.drawRRect(r, fill);
+          canvas.drawRRect(r, stroke);
         }
       }
     }

@@ -646,6 +646,8 @@ protocol CaptureHostApi {
   func capabilities() throws -> CaptureCapabilities
   func checkScreenCapturePermission() throws -> CapturePermission
   func openScreenCaptureSettings() throws
+  func showPermissionDragHelper(kind: String) throws
+  func revealCurrentApp() throws
   func requestAutoScrollAccess() throws -> Bool
   func startCaptureSession(fromHotkey: Bool, completion: @escaping (Result<CaptureSession, Error>) -> Void)
   func endCaptureSession(sessionId: String) throws
@@ -655,7 +657,8 @@ protocol CaptureHostApi {
   func renderRedactedPreview(sessionId: String, displayId: String, redactions: [CaptureRegion]) throws -> Int64
   func exportAnnotatedImage(request: ExportRequest, completion: @escaping (Result<String?, Error>) -> Void)
   func recognizeTextFromFile(imagePath: String, completion: @escaping (Result<String, Error>) -> Void)
-  func createPinWindow(imagePath: String, devicePixelRatio: Double) throws
+  func createPinWindow(imagePath: String, devicePixelRatio: Double, logicalBounds: [Double]?) throws
+  func copyImageFile(path: String) throws
   func startLiveCapture(config: LiveCaptureConfig, completion: @escaping (Result<Void, Error>) -> Void)
   func finishLiveCapture(cancel: Bool, completion: @escaping (Result<String?, Error>) -> Void)
   func getPreferences() throws -> String
@@ -711,6 +714,34 @@ class CaptureHostApiSetup {
       }
     } else {
       openScreenCaptureSettingsChannel.setMessageHandler(nil)
+    }
+    let showPermissionDragHelperChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.showPermissionDragHelper\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      showPermissionDragHelperChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let kindArg = args[0] as! String
+        do {
+          try api.showPermissionDragHelper(kind: kindArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      showPermissionDragHelperChannel.setMessageHandler(nil)
+    }
+    let revealCurrentAppChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.revealCurrentApp\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      revealCurrentAppChannel.setMessageHandler { _, reply in
+        do {
+          try api.revealCurrentApp()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      revealCurrentAppChannel.setMessageHandler(nil)
     }
     let requestAutoScrollAccessChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.requestAutoScrollAccess\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
@@ -866,8 +897,9 @@ class CaptureHostApiSetup {
         let args = message as! [Any?]
         let imagePathArg = args[0] as! String
         let devicePixelRatioArg = args[1] as! Double
+        let logicalBoundsArg: [Double]? = nilOrValue(args[2])
         do {
-          try api.createPinWindow(imagePath: imagePathArg, devicePixelRatio: devicePixelRatioArg)
+          try api.createPinWindow(imagePath: imagePathArg, devicePixelRatio: devicePixelRatioArg, logicalBounds: logicalBoundsArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))
@@ -875,6 +907,21 @@ class CaptureHostApiSetup {
       }
     } else {
       createPinWindowChannel.setMessageHandler(nil)
+    }
+    let copyImageFileChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.copyImageFile\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      copyImageFileChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        do {
+          try api.copyImageFile(path: pathArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      copyImageFileChannel.setMessageHandler(nil)
     }
     let startLiveCaptureChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_capture_kit.CaptureHostApi.startLiveCapture\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

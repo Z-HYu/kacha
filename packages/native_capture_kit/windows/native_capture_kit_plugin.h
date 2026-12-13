@@ -15,6 +15,9 @@ public:
   kacha::ErrorOr<kacha::CapturePermission>
   CheckScreenCapturePermission() override;
   std::optional<kacha::FlutterError> OpenScreenCaptureSettings() override;
+  std::optional<kacha::FlutterError>
+  ShowPermissionDragHelper(const std::string &kind) override;
+  std::optional<kacha::FlutterError> RevealCurrentApp() override;
   kacha::ErrorOr<bool> RequestAutoScrollAccess() override;
   void
   StartCaptureSession(bool from_hotkey,
@@ -38,8 +41,10 @@ public:
       const std::string &image_path,
       std::function<void(kacha::ErrorOr<std::string>)> result) override;
   std::optional<kacha::FlutterError>
-  CreatePinWindow(const std::string &image_path,
-                  double device_pixel_ratio) override;
+  CreatePinWindow(const std::string &image_path, double device_pixel_ratio,
+                  const flutter::EncodableList *logical_bounds) override;
+  std::optional<kacha::FlutterError>
+  CopyImageFile(const std::string &path) override;
   kacha::ErrorOr<int64_t>
   RenderRedactedPreview(const std::string &, const std::string &,
                         const flutter::EncodableList &) override;

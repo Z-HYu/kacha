@@ -116,7 +116,7 @@ void main() {
             liveCapture: true,
           ),
           onCancel: () async {},
-          onComplete: (_, _, _) async {},
+          onComplete: (_, _, _, _) async {},
         ),
       ),
     );
@@ -132,7 +132,7 @@ void main() {
   }
 
   testWidgets(
-    'toolbar and capture modes are available before choosing a region',
+    'before selection only mode options appear; editing tools appear after selection',
     (tester) async {
       final exports = <ExportRequest>[];
       await editor(
@@ -140,23 +140,30 @@ void main() {
         detect: () => [window, card, text],
         exports: exports,
       );
-      expect(find.byTooltip('区域截图'), findsOneWidget);
-      expect(find.byTooltip('方框'), findsOneWidget);
-      expect(find.byTooltip('长截图'), findsOneWidget);
-      expect(find.byTooltip('录屏'), findsOneWidget);
-      expect(find.byTooltip('GIF'), findsOneWidget);
-      await tester.tap(find.byTooltip('长截图'));
+      expect(find.text('区域截图'), findsOneWidget);
+      expect(find.text('长截图'), findsOneWidget);
+      expect(find.text('录屏'), findsOneWidget);
+      expect(find.text('GIF'), findsOneWidget);
+      // Editing tools must remain hidden before selection.
+      expect(find.byTooltip('方框'), findsNothing);
+      expect(find.byTooltip('画笔'), findsNothing);
+      expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
+      await tester.tap(find.text('长截图'));
       await tester.pumpAndSettle();
-      expect(find.text('开始自动长截图'), findsOneWidget);
       expect(exports, isEmpty);
-      await tester.tap(find.byTooltip('GIF'));
+      await tester.tap(find.text('GIF'));
       await tester.pumpAndSettle();
-      expect(find.text('开始录制'), findsOneWidget);
       await hover(tester);
       await tester.tapAt(const Offset(300, 220));
       await tester.pumpAndSettle();
       expect(find.text('360 × 160 px'), findsOneWidget);
-      expect(find.textContaining('点击确认'), findsNothing);
+      expect(find.text('开始录制'), findsOneWidget);
+      // Switch back to screenshot mode: editing tools appear now.
+      await tester.tap(find.byTooltip('区域截图'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('方框'), findsOneWidget);
+      expect(find.byTooltip('画笔'), findsOneWidget);
+      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
       expect(exports, isEmpty);
     },
   );
@@ -172,9 +179,10 @@ void main() {
       );
       await hover(tester);
       expect(find.textContaining('点击确认'), findsNothing);
-      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
+      expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
       await tester.tapAt(const Offset(300, 220));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(exports.single.cropRectLogical, [240, 190, 180, 80]);
@@ -213,7 +221,8 @@ void main() {
     expect(exports.single.cropRectLogical, [100, 100, 300, 200]);
     await tester.tap(find.byTooltip('重新框选'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
+    expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
+    expect(find.text('区域截图'), findsOneWidget);
   });
   testWidgets(
     'recognition failure keeps window and manual selection available',

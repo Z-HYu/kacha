@@ -3,7 +3,9 @@
 #include "windows_support.h"
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <dwmapi.h>
 #include <flutter/texture_registrar.h>
 #include <functional>
@@ -192,29 +194,126 @@ struct NativeCaptureKitPlugin::Impl {
     if (!PostMessage(hwnd, kDispatch, 0, reinterpret_cast<LPARAM>(cb)))
       delete cb;
   }
-  void Notice(const std::wstring &text) {
-    tray.uFlags = NIF_INFO;
-    wcsncpy_s(tray.szInfo, text.c_str(), _TRUNCATE);
-    wcscpy_s(tray.szInfoTitle, L"Kacha");
-    tray.dwInfoFlags = NIIF_INFO;
-    Shell_NotifyIconW(NIM_MODIFY, &tray);
-  }
+  void Notice(const std::wstring &) {}
   void Shortcut(const std::string &name) {
-    UINT mods = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, key = 'A';
-    std::string label = "Ctrl + Shift + A";
-    if (name == "ctrlAltA") {
-      mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
-      label = "Ctrl + Alt + A";
-    } else if (name == "cmdShiftX") {
-      key = 'X';
-      label = "Ctrl + Shift + X";
-    } else if (name != "cmdShiftA")
-      throw std::runtime_error("Invalid shortcut");
-    if (shortcut == label)
+    std::string normalized = name;
+    if (name == "cmdShiftA")
+      normalized = "ctrl+shift+A";
+    else if (name == "ctrlAltA")
+      normalized = "ctrl+alt+A";
+    else if (name == "cmdShiftX")
+      normalized = "ctrl+shift+X";
+
+    std::vector<std::string> parts;
+    std::stringstream ss(normalized);
+    std::string token;
+    while (std::getline(ss, token, '+')) {
+      if (!token.empty())
+        parts.push_back(token);
+    }
+    if (parts.empty())
+      throw std::runtime_error("不支持的快捷键组合。");
+
+    std::string key_upper = parts.back();
+    std::transform(key_upper.begin(), key_upper.end(), key_upper.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    UINT vk = 0;
+    std::string key_label = key_upper;
+    bool is_fn = false;
+    if (key_upper.size() == 1 &&
+        ((key_upper[0] >= 'A' && key_upper[0] <= 'Z') ||
+         (key_upper[0] >= '0' && key_upper[0] <= '9'))) {
+      vk = static_cast<UINT>(key_upper[0]);
+    } else if (key_upper.size() >= 2 && key_upper[0] == 'F') {
+      int n = std::atoi(key_upper.c_str() + 1);
+      if (n >= 1 && n <= 12) {
+        vk = VK_F1 + static_cast<UINT>(n - 1);
+        is_fn = true;
+      }
+    } else if (key_upper == "SPACE") {
+      vk = VK_SPACE;
+      key_label = "Space";
+    } else if (key_upper == "MINUS") {
+      vk = VK_OEM_MINUS;
+      key_label = "-";
+    } else if (key_upper == "EQUAL") {
+      vk = VK_OEM_PLUS;
+      key_label = "=";
+    } else if (key_upper == "BRACKETLEFT") {
+      vk = VK_OEM_4;
+      key_label = "[";
+    } else if (key_upper == "BRACKETRIGHT") {
+      vk = VK_OEM_6;
+      key_label = "]";
+    } else if (key_upper == "SEMICOLON") {
+      vk = VK_OEM_1;
+      key_label = ";";
+    } else if (key_upper == "QUOTE") {
+      vk = VK_OEM_7;
+      key_label = "'";
+    } else if (key_upper == "COMMA") {
+      vk = VK_OEM_COMMA;
+      key_label = ",";
+    } else if (key_upper == "PERIOD") {
+      vk = VK_OEM_PERIOD;
+      key_label = ".";
+    } else if (key_upper == "SLASH") {
+      vk = VK_OEM_2;
+      key_label = "/";
+    } else if (key_upper == "BACKQUOTE") {
+      vk = VK_OEM_3;
+      key_label = "`";
+    } else if (key_upper == "BACKSLASH") {
+      vk = VK_OEM_5;
+      key_label = "\\";
+    }
+    if (vk == 0)
+      throw std::runtime_error("不支持的快捷键按键。");
+
+    UINT mods = MOD_NOREPEAT;
+    bool has_primary = false;
+    for (size_t idx = 0; idx + 1 < parts.size(); ++idx) {
+      std::string m = parts[idx];
+      std::transform(m.begin(), m.end(), m.begin(),
+                     [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (m == "ctrl" || m == "control") {
+        mods |= MOD_CONTROL;
+        has_primary = true;
+      } else if (m == "alt" || m == "opt" || m == "option") {
+        mods |= MOD_ALT;
+        has_primary = true;
+      } else if (m == "cmd" || m == "meta" || m == "win") {
+        mods |= MOD_WIN;
+        has_primary = true;
+      } else if (m == "shift") {
+        mods |= MOD_SHIFT;
+      } else {
+        throw std::runtime_error("不支持的修饰键。");
+      }
+    }
+    if (!has_primary && !is_fn)
+      throw std::runtime_error("快捷键需包含 Ctrl / Alt / Win 或使用 F1–F12。");
+
+    std::string label;
+    auto append = [&](const std::string &part) {
+      if (!label.empty())
+        label += " + ";
+      label += part;
+    };
+    if (mods & MOD_CONTROL) append("Ctrl");
+    if (mods & MOD_ALT) append("Alt");
+    if (mods & MOD_SHIFT) append("Shift");
+    if (mods & MOD_WIN) append("Win");
+    append(key_label);
+
+    if (shortcut == label) {
+      preferences.Insert(L"shortcut",
+                         JsonValue::CreateStringValue(winrt::to_hstring(name)));
       return;
+    }
     int next = hotkey_id == 821 ? 822 : 821;
-    if (!RegisterHotKey(hwnd, next, mods, key))
-      throw std::runtime_error("快捷键已被占用，原快捷键保持有效。");
+    if (!RegisterHotKey(hwnd, next, mods, vk))
+      throw std::runtime_error("该快捷键已被其他应用占用，原快捷键保持有效。");
     if (hotkey_id)
       UnregisterHotKey(hwnd, hotkey_id);
     hotkey_id = next;
@@ -234,8 +333,11 @@ struct NativeCaptureKitPlugin::Impl {
       return 0;
     }
     if (msg == WM_HOTKEY && static_cast<int>(wp) == hotkey_id) {
-      if (session.empty() && !live)
+      if (live) {
+        plugin->FinishLiveCapture(false, [](auto) {});
+      } else if (session.empty()) {
         events.OnGlobalHotkeyTriggered(Success, Ignore);
+      }
       return 0;
     }
     if (msg == WM_CLOSE) {
@@ -675,6 +777,19 @@ std::optional<kacha::FlutterError>
 NativeCaptureKitPlugin::OpenScreenCaptureSettings() {
   return std::nullopt;
 }
+std::optional<kacha::FlutterError>
+NativeCaptureKitPlugin::ShowPermissionDragHelper(const std::string &) {
+  return std::nullopt;
+}
+std::optional<kacha::FlutterError> NativeCaptureKitPlugin::RevealCurrentApp() {
+  wchar_t executable[32768];
+  if (GetModuleFileNameW(nullptr, executable, 32768)) {
+    std::wstring args = L"/select,\"" + std::wstring(executable) + L"\"";
+    ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr,
+                  SW_SHOWNORMAL);
+  }
+  return std::nullopt;
+}
 void NativeCaptureKitPlugin::StartCaptureSession(
     bool from_hotkey,
     std::function<void(kacha::ErrorOr<kacha::CaptureSession>)> result) {
@@ -920,13 +1035,7 @@ void NativeCaptureKitPlugin::ExportAnnotatedImage(
       Composite(image, LoadImageBytes(*request.annotation_overlay_png()));
     std::wstring path;
     auto &pref = impl_->preferences;
-    if (pref.GetNamedBoolean(L"autoSave", false)) {
-      auto folder = pref.GetNamedString(L"autoSavePath", L"");
-      if (folder.empty())
-        throw std::runtime_error("请重新选择自动保存目录。");
-      path = std::wstring(folder) + L"\\Kacha-" +
-             std::to_wstring(GetTickCount64()) + L".png";
-    } else if (request.save_to_file()) {
+    if (request.save_to_file()) {
       for (auto w : impl_->backgrounds)
         ShowWindow(w, SW_HIDE);
       ShowWindow(impl_->hwnd, SW_HIDE);
@@ -938,8 +1047,16 @@ void NativeCaptureKitPlugin::ExportAnnotatedImage(
         result(std::optional<std::string>());
         return;
       }
-    } else
+    } else if (request.copy_to_clipboard() &&
+               pref.GetNamedBoolean(L"autoSave", false)) {
+      auto folder = pref.GetNamedString(L"autoSavePath", L"");
+      if (folder.empty())
+        throw std::runtime_error("请重新选择自动保存目录。");
+      path = std::wstring(folder) + L"\\Kacha-" +
+             std::to_wstring(GetTickCount64()) + L".png";
+    } else {
       path = TempFile(L"png");
+    }
     SavePng(image, path);
     if (request.copy_to_clipboard())
       CopyImage(image, impl_->hwnd);
@@ -991,8 +1108,9 @@ void NativeCaptureKitPlugin::RecognizeTextFromFile(
     }
   });
 }
-std::optional<kacha::FlutterError>
-NativeCaptureKitPlugin::CreatePinWindow(const std::string &path, double scale) {
+std::optional<kacha::FlutterError> NativeCaptureKitPlugin::CreatePinWindow(
+    const std::string &path, double scale,
+    const flutter::EncodableList *logical_bounds) {
   try {
     if (!std::isfinite(scale) || scale <= 0)
       throw std::runtime_error("Invalid scale");
@@ -1002,9 +1120,29 @@ NativeCaptureKitPlugin::CreatePinWindow(const std::string &path, double scale) {
     auto monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
     UINT x = 96, y = 96;
     GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y);
-    RECT r{pt.x, pt.y, pt.x + static_cast<LONG>(image->width / scale * x / 96),
-           pt.y + static_cast<LONG>(image->height / scale * y / 96)};
+    LONG w = static_cast<LONG>(image->width / scale * x / 96);
+    LONG h = static_cast<LONG>(image->height / scale * y / 96);
+    LONG left = pt.x, top = pt.y;
+    if (logical_bounds && logical_bounds->size() == 8) {
+      double dx = std::get<double>((*logical_bounds)[0]);
+      double dy = std::get<double>((*logical_bounds)[1]);
+      double cx = std::get<double>((*logical_bounds)[4]);
+      double cy = std::get<double>((*logical_bounds)[5]);
+      left = static_cast<LONG>(std::round((dx + cx) * scale));
+      top = static_cast<LONG>(std::round((dy + cy) * scale));
+    }
+    RECT r{left, top, left + w, top + h};
     impl_->pins.push_back(impl_->VisualWindow(image, r, true, path));
+    return std::nullopt;
+  } catch (const std::exception &e) {
+    return Error(e);
+  }
+}
+std::optional<kacha::FlutterError>
+NativeCaptureKitPlugin::CopyImageFile(const std::string &path) {
+  try {
+    auto image = LoadImageFile(Wide(path));
+    CopyImage(image, impl_->hwnd);
     return std::nullopt;
   } catch (const std::exception &e) {
     return Error(e);
@@ -1304,9 +1442,9 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
           i->CloseLiveControls();
           try {
             std::wstring final_path = path;
-            if (!cancel) {
+            if (!cancel && mode != "scroll") {
               auto chosen =
-                  SaveDialog(i->hwnd, mode == "scroll" ? L"png" : Wide(mode));
+                  SaveDialog(i->hwnd, Wide(mode));
               if (!chosen.empty()) {
                 if (!CopyFileW(path.c_str(), chosen.c_str(), FALSE))
                   throw std::runtime_error("文件保存失败，临时文件仍然保留。");

@@ -453,6 +453,8 @@ class CaptureHostApi {
   virtual ErrorOr<CaptureCapabilities> Capabilities() = 0;
   virtual ErrorOr<CapturePermission> CheckScreenCapturePermission() = 0;
   virtual std::optional<FlutterError> OpenScreenCaptureSettings() = 0;
+  virtual std::optional<FlutterError> ShowPermissionDragHelper(const std::string& kind) = 0;
+  virtual std::optional<FlutterError> RevealCurrentApp() = 0;
   virtual ErrorOr<bool> RequestAutoScrollAccess() = 0;
   virtual void StartCaptureSession(
     bool from_hotkey,
@@ -481,7 +483,9 @@ class CaptureHostApi {
     std::function<void(ErrorOr<std::string> reply)> result) = 0;
   virtual std::optional<FlutterError> CreatePinWindow(
     const std::string& image_path,
-    double device_pixel_ratio) = 0;
+    double device_pixel_ratio,
+    const ::flutter::EncodableList* logical_bounds) = 0;
+  virtual std::optional<FlutterError> CopyImageFile(const std::string& path) = 0;
   virtual void StartLiveCapture(
     const LiveCaptureConfig& config,
     std::function<void(std::optional<FlutterError> reply)> result) = 0;
