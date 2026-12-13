@@ -91,6 +91,7 @@ class _KachaAppState extends State<KachaApp> {
                 borderRadius: BorderRadius.circular(10),
               ),
               textStyle: const TextStyle(
+                fontFamily: 'NotoSansSC',
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
               ),

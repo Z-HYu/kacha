@@ -751,6 +751,7 @@ class _SettingsViewState extends State<SettingsView> {
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 textStyle: const TextStyle(
+                                  fontFamily: 'NotoSansSC',
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -783,6 +784,7 @@ class _SettingsViewState extends State<SettingsView> {
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   textStyle: const TextStyle(
+                                    fontFamily: 'NotoSansSC',
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w500,
                                   ),

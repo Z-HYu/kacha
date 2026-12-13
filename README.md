@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="apps/kacha/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png" width="112" height="112" alt="Kacha 咔嚓 App Icon" />
+<img src="apps/kacha/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png" width="108" height="108" alt="Kacha App Icon" />
 
-# Kacha · 咔嚓
+# Kacha
 
-**轻巧、离线优先的跨平台桌面截图、标注、贴图、长截图与录屏工具**
+**Lightweight, offline-first desktop screenshot, annotation, pin, scrolling capture, and screen recording tool.**
 
-Flutter 桌面交互界面 × macOS 15+ / Windows 原生零拷贝屏幕捕获管线
+Flutter desktop UI × native zero-copy capture pipeline for macOS 15+ and Windows 10/11
 
 [![Desktop CI](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml/badge.svg)](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml)
 ![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B-202923?logo=apple&logoColor=white)
@@ -15,173 +15,189 @@ Flutter 桌面交互界面 × macOS 15+ / Windows 原生零拷贝屏幕捕获管
 ![Offline First](https://img.shields.io/badge/Privacy-Offline--First%20%7C%20No%20Telemetry-277B62)
 
 <p>
-  <a href="#为什么选择-kacha">为什么选择 Kacha</a> ·
-  <a href="#核心体验">核心体验</a> ·
-  <a href="#快捷键速查">快捷键速查</a> ·
-  <a href="#安装与使用">安装与使用</a> ·
-  <a href="#技术架构">技术架构</a> ·
-  <a href="#本地开发与构建">本地开发</a>
+  <a href="#why-kacha">Why Kacha</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#keyboard-shortcuts">Shortcuts</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#development">Development</a>
 </p>
+
+<br />
+
+<img src="docs/screenshots/workspace.png" alt="Kacha Workspace" width="880" />
 
 </div>
 
 ---
 
-## 为什么选择 Kacha
+## Why Kacha
 
-很多跨平台截图工具要么基于 Electron 内存占用高、呼出卡顿，要么强制云端账号与付费订阅。**Kacha** 把原生系统捕获性能与现代桌面交互结合在一起：
+Many cross-platform capture tools either ship a heavy Electron shell with noticeable latency, or lock basic workflows behind cloud accounts and subscriptions. **Kacha** pairs native OS screen-capture performance with a clean, distraction-free desktop interface:
 
-| 维度 | Kacha 的做法 |
+| Principle | How Kacha Delivers |
 | --- | --- |
-| **极速与画质** | 屏幕帧停留于原生 GPU 纹理（`CVPixelBuffer` / `ID3D11Texture2D`），原图不跨 Dart 通道；标注层离屏透明渲染，导出时由原生按 Retina / 混合 DPI 物理像素 **1:1 无损合成**。 |
-| **顺手无打扰** | 菜单栏 / 托盘静默常驻；全局热键直进截图，完成即回原应用；未选区前仅显示精简模式栏，选区后展开工具栏并自动避让屏幕边界；**零冗余 Toast 弹窗打扰**。 |
-| **完全离线可控** | 截图、标注、马赛克/模糊与中英 OCR 全部本机离线完成，**无遥测、无需登录**；AI 仅作为可选 BYOK 能力，支持远端 HTTPS 与本机 **Ollama / LM Studio**，必须主动点击“发送”才发出请求。 |
-| **全链路闭环** | 一套工具覆盖区域截图、自动区块吸边、二次可编辑标注、原位文本框、无边框滚轮贴图、自动长截图直进编辑、MP4/MOV/GIF 区域录屏。 |
+| **Native Speed & Retina Fidelity** | Captured frames stay in native GPU textures (`CVPixelBuffer` / `ID3D11Texture2D`) without copying raw pixels over Dart channels. Annotations render onto a transparent overlay and are composited **1:1 at physical Retina / mixed-DPI resolution** on export. |
+| **Zero-Friction Desktop UX** | Quietly lives in the menu bar / system tray. Trigger capture anywhere with a customizable global shortcut, complete your edit, and return immediately to your previous app. Staged toolbars stay out of the way before selection, and **zero noisy toast popups** ever interrupt you. |
+| **Offline-First Privacy** | Screenshots, annotations, pixel-level redaction, and Chinese/English OCR run **100% locally with zero telemetry and no account**. Optional BYOK AI supports any OpenAI-compatible HTTPS endpoint or local **Ollama / LM Studio** server and only sends data when you explicitly click **Send**. |
+| **Complete Capture Workflow** | One cohesive app covers region snapping, re-editable vector annotations, inline text boxes, borderless scroll-to-zoom screen pins, automatic scrolling capture straight into the editor, and MP4/MOV/GIF recording. |
 
 ---
 
-## 核心体验
+## Features
 
-### 1. 智能选区与像素取色
-- **自动区块识别**：悬停自动高亮窗口、矩形卡片与文字段落，左上角展示轻量语义与尺寸标签；`Tab` / `Shift+Tab` 切换嵌套层级，随时可自由拖拽拉框或微调。
-- **符合直觉的选区操控**：框选后默认进入自由移动态（拖选区内部平移、拖 **4 角 / 4 边** 单向或等比缩放，动态光标反馈），不再一拖就误画红框。
-- **11×11 放大镜取色**：选区前跟随像素级放大镜，按 **`C`** 一键复制中心像素 HEX 色值。
-- **多屏无缝衔接**：每块显示器独立冻结画面，单 Flutter 交互窗在未选区前随鼠标跨屏迁移，框选后自动锁屏。
+### 1. Smart Region Snapping & Pixel Color Picker
+- **Automatic element detection**: Hover over windows, UI cards, or text blocks to snap automatically with subtle dimension/type tags; press `Tab` / `Shift+Tab` to cycle through nested regions or drag freely at any time.
+- **Intuitive selection editing**: After confirming a selection, drag inside to move or drag any of the **4 corners / 4 edges** to resize with dynamic cursor feedback—never accidentally drawing strokes while repositioning.
+- **11×11 magnification loupe**: Live pixel-level zoom before selection; press **`C`** to copy the center pixel's `#RRGGBB` hex color.
+- **Seamless multi-display support**: Each display freezes independently while a single Flutter overlay follows your cursor across monitors until you lock a selection.
 
-### 2. 原位文本、柔和打码与标注二次编辑
-- **原位文本标注**：点击画面直接原地插入透明文本框，颜色与字号 1:1 所见即所得，支持多行输入、左侧 6 点手柄实时拖动位置、`⌘+Enter` 或点击空白处落画。
-- **原生像素级隐私脱敏**：支持马赛克与柔和毛玻璃模糊，采样真实周边上下文，**边缘不拉丝、不漏字**；工具栏 3 档圆点直接联动线宽、字号、模糊半径（`7 / 10 / 15`）与马赛克颗粒度（`8 / 12 / 18`）。
-- **已落画标注二次编辑**：无需按顺序硬撤——单击任意已落画的方框、箭头、画笔、文字或打码块即可高亮选中，直接**拖拽移动、改色、调粗细/强度、双击原地改字**或按 **`Delete` / `Backspace`** 单独删除；基于快照历史栈，每一步都支持完整 `⌘Z` / `⌘⇧Z` 撤销重做。
+### 2. Inline Text, Soft Privacy Redaction & Re-Editable Annotations
+- **On-canvas inline text**: Click anywhere to insert a transparent WYSIWYG text box with matching color and size, multi-line input, a 6-dot drag handle to reposition live, and `⌘+Enter` or outside-click to commit.
+- **Context-aware privacy blur & mosaic**: Native CoreImage / CPU filters sample real surrounding context pixels so **blur edges stay smooth without leaking text strokes**. The 3 toolbar size dots directly control stroke width, font size, blur radius (`7 / 10 / 15`), and mosaic block size (`8 / 12 / 18`).
+- **Secondary editing of committed annotations**: Click any committed rectangle, arrow, pen stroke, text label, or redaction block to select it—**drag to move, recolor, adjust size/strength, double-click to edit text inline, or press `Delete` / `Backspace`** to remove it. Backed by full snapshot history (`⌘Z` / `⌘⇧Z`).
 
-### 3. 自动长截图 & 区域录屏
-- **自动长截图直进编辑**：框选垂直滚动区域后由 Kacha 自动发送滚轮事件并逐段增量拼接，到底自动结束；采集过程顶部为无标题栏紧凑悬浮条，**缩放实时预览停靠在工具栏下方右侧**；完成后**不弹保存框，直接进入可滚动标注编辑器**，默认全选整图，与普通截图一样支持画笔、文字、打码、复制、贴图、OCR 与保存。
-- **MP4 / MOV / GIF 区域录屏**：工具栏内联记忆系统音、麦克风、30/60fps 与封装格式选项，无需每次弹窗重选；GIF 按真实捕获时间戳直接流式编码；录制期间再次按全局热键可直接结束保存。
+### 3. Automatic Scrolling Capture & Region Recording
+- **Scrolling capture straight to editor**: Select any vertically scrollable area and Kacha automatically scrolls and incrementally stitches frames until the bottom is reached. A compact floating toolbar docks a live scaled preview directly underneath on the right; upon completion, the stitched long image **opens directly in the full annotation editor** (pre-selected) with zero modal save dialogs.
+- **MP4 / MOV / GIF region recording**: Toggle system audio, microphone, 30/60 fps, and format inline with remembered preferences. GIFs stream-encode using real capture timestamps; press your global hotkey again at any time to finish and save.
 
-### 4. 无边框原地贴图、离线 OCR 与自带密钥 AI
-- **无边框贴图（Pin）**：按选区原位无缝悬浮置顶，支持整图拖动、**鼠标滚轮平滑缩放（`0.25×`–`4×`）**、双击或 `Esc` 关闭；右键支持复制、另存为 PNG、提取文字、自动全选重新标注、询问 AI 与重置大小。
-- **离线中英 OCR**：macOS 使用 Swift Vision（`RecognizeTextRequest`），Windows 使用 WinRT `OcrEngine`，离线快速提取可选中文本。
-- **可选 BYOK AI 分析**：支持任何 OpenAI 兼容 `HTTPS` 接口或本机 `http://localhost` 服务（如 Ollama）；纯图/图表无文字时自动勾选发送图片；API Key 存于系统 Keychain / Windows 凭据管理器。
+### 4. Borderless Screen Pins, Offline OCR & Optional BYOK AI
+- **Borderless in-place Pin**: Float any capture right where you took it—drag anywhere, **scroll to zoom (`0.25×`–`4×`)**, double-click or press `Esc` to close, or right-click to copy, save PNG, extract text, re-annotate, ask AI, or reset size.
+- **Offline OCR**: Native Swift Vision (`RecognizeTextRequest`) on macOS and WinRT `OcrEngine` on Windows for fast, local text extraction.
+- **Optional BYOK AI & Instant Bilingual UI**: Connect any OpenAI-compatible HTTPS API or local `http://localhost` server (e.g., Ollama); API keys are stored in macOS Keychain / Windows Credential Manager. Switch live between **System / 简体中文 / English** in Settings with zero restart.
 
 ---
 
-## 快捷键速查
+## Screenshots
 
-| 阶段 / 场景 | 快捷键 | 作用 |
+<div align="center">
+
+### Clean Desktop Preferences & Instant i18n
+<img src="docs/screenshots/settings.png" alt="Kacha Settings" width="880" />
+
+</div>
+
+---
+
+## Keyboard Shortcuts
+
+| Context | Shortcut | Action |
 | --- | --- | --- |
-| **全局** | 默认 `⌘⇧A` / `Ctrl+Shift+A`（支持自定义录制） | 后台直接唤起截图；长截图 / 录屏进行中按下直接完成结束 |
-| **选区前** | `Tab` / `Shift+Tab` | 在嵌套候选区块（文字 → 卡片 → 窗口 → 全屏）间切换 |
-| **选区前** | `C` | 复制放大镜当前中心像素的 `#RRGGBB` 色值 |
-| **选区确认** | `单击` / `Enter` | 确认当前高亮选区；已选区后按 `Enter` 执行主动作（默认复制） |
-| **编辑与导出** | `⌘C` / `⌘S` | 复制到剪贴板 / 弹出另存为 PNG 对话框 |
-| **历史与删除** | `⌘Z` / `⌘⇧Z` / `Delete` | 撤销 / 重做 / 删除当前选中的已落画标注 |
-| **原位输入文字** | `Enter` / `⌘+Enter` / `Esc` | 换行 / 提交文字 / 取消本次文字输入 |
-| **取消与关闭** | `右键` / `Esc` | 选区态右键取消当前选区；`Esc` 退出截图或关闭置顶贴图 |
+| **Global** | `⇧⌘A` / `Ctrl+Shift+A` (customizable) | Start capture from anywhere; press again during scroll/recording to finish |
+| **Before Selection** | `Tab` / `Shift+Tab` | Cycle nested detected regions (Text → Card → Window → Full Screen) |
+| **Before Selection** | `C` | Copy center pixel `#RRGGBB` hex color from the loupe |
+| **Confirm / Export** | `Click` / `Enter` | Confirm highlighted region; once selected, `Enter` runs the primary action (Copy) |
+| **Clipboard / File** | `⌘C` / `⌘S` | Copy to clipboard / Save As PNG |
+| **History & Delete** | `⌘Z` / `⌘⇧Z` / `Delete` | Undo / Redo / Delete the selected committed annotation |
+| **Inline Text** | `Enter` / `⌘+Enter` / `Esc` | New line / Commit text / Cancel text input |
+| **Dismiss** | `Right-click` / `Esc` | Clear active selection (right-click) / Exit capture or close pinned window (`Esc`) |
 
 > [!TIP]
-> 在工作台左侧 **设置 → 全局截图快捷键** 中，点击录制槽即可按下任意自定义组合键（如 `⌘⇧4`、`⌃⌥S`、`F2` 等），即时独占注册并检测冲突。
+> Open **Settings → Global Capture Shortcut** and click the keycap recorder to bind any custom combination (e.g. `⇧⌘4`, `⌃⌥S`, `F2`) with immediate conflict detection.
 
 ---
 
-## 安装与使用
+## Installation
 
-### 下载安装
-- **macOS 15+**：下载构建产物 DMG，双击打开后将 **`Kacha.app` 拖入 `Applications`** 即可安装。
-- **Windows 10 21H2+ / 11**：运行 `Kacha-Setup-x64.exe`，默认安装到当前用户目录，支持标准卸载。
+### Desktop Installers
+- **macOS 15+**: Download the DMG release, open it, and drag **`Kacha.app` into `Applications`**.
+- **Windows 10 21H2+ / 11**: Run `Kacha-Setup-x64.exe` (per-user install with standard uninstaller).
 
-### macOS 首次权限引导（支持拖拽添加）
-1. 首次使用点击工作台 **「开启屏幕录制权限」**，Kacha 会自动打开系统设置「录屏与系统录音」，同时在屏幕右侧弹出置顶 **`Kacha 授权助手`** 卡片；
-2. 直接按住卡片里的 **`Kacha.app` 图标拖进系统设置列表** 并打开开关（若系统提示，退出并重开应用即可）；
-3. 使用自动长截图时，按同样方式授予 **辅助功能** 权限（仅非沙盒桌面版 DMG 需要，普通截图无需此权限）。
+### macOS First-Run Permissions (Drag-to-Grant)
+1. Click **Grant Screen Recording** in the Workspace. Kacha opens *System Settings → Screen & System Audio Recording* alongside a floating **`Kacha Permission Helper`** card;
+2. Drag the **`Kacha.app` icon directly from the helper card into the System Settings list** and toggle it on (relaunch if macOS prompts);
+3. For automatic scrolling capture, grant **Accessibility** permission the same way (only needed for non-sandboxed desktop builds; regular screenshots do not require it).
 
 > [!IMPORTANT]
-> **隐私边界**：Kacha 不含任何统计遥测。截图、打码与 OCR 均在本地完成；AI 功能默认关闭且无需配置，只有在 AI 对话框主动点击 **「发送」** 时才会向你填写的接口发送内容，且禁止携带密钥跟随重定向。
+> **Privacy Boundary**: Kacha ships with zero analytics or telemetry. Captures, redactions, and OCR stay entirely on device. AI is disabled by default and never transmits content until you explicitly click **Send** in the Ask AI dialog (with credentialed redirects blocked).
 
 ---
 
-## 技术架构
+## Architecture
 
-### 零拷贝展示、透明编辑、原生 1:1 合成管线
+### Zero-Copy Preview, Transparent Editing, Native 1:1 Export
 
 ```mermaid
 flowchart LR
-    A["屏幕捕获<br/>macOS ScreenCaptureKit<br/>Windows DXGI / WGC"] -->|"GPU 纹理零拷贝"| B["FlutterTexture<br/>单引擎跨屏编辑窗"]
-    B -->|"仅传 11×11 像素块"| C["原生像素采样<br/>放大镜 & HEX 取色"]
-    B -->|"透明矢量标注 PNG + 打码坐标"| D["原生 1:1 物理像素合成<br/>CoreImage / Direct2D"]
-    D --> E["剪贴板 / PNG 文件<br/>原地贴图 / 离线 OCR / AI"]
+    A["Screen Capture<br/>macOS ScreenCaptureKit<br/>Windows DXGI / WGC"] -->|"Zero-copy GPU texture"| B["FlutterTexture<br/>Single Cross-Display Editor"]
+    B -->|"11×11 pixel patch only"| C["Native Pixel Sampler<br/>Loupe & HEX Picker"]
+    B -->|"Transparent vector PNG + redaction rects"| D["Native 1:1 Physical Compositor<br/>CoreImage / Direct2D"]
+    D --> E["Clipboard / PNG File<br/>Screen Pin / Offline OCR / AI"]
 ```
 
-### 双端原生能力映射
+### Platform Native Capabilities
 
-| 子系统 | macOS 15+（Swift） | Windows 10/11（C++20） |
+| Subsystem | macOS 15+ (Swift) | Windows 10/11 (C++20) |
 | --- | --- | --- |
-| **单帧截图** | `SCScreenshotManager` → `CVPixelBuffer` | DXGI Desktop Duplication → `ID3D11Texture2D` |
-| **区块识别** | `CGWindowList` + Vision 矩形/文本异步检测 | `EnumWindows` / DWM + 图像边界 + WinRT OCR |
-| **隐私滤镜与合成** | CoreImage 扩边上下文滤波 + CoreGraphics 1:1 合成 | CPU 上下文多遍滤波 + WIC / GDI+ 合成 |
-| **自动长截图** | 穿透细边框 + `SCStream` + 共享 C++ 增量拼接 | 穿透边框 + WGC + 共享 C++ 增量拼接 |
-| **区域录屏 & GIF** | `SCRecordingOutput`（H.264 + 系统音/麦）+ 流式 GIF | WGC + Media Foundation + WASAPI + 流式 GIF |
-| **离线 OCR** | Swift Vision `RecognizeTextRequest` | WinRT `Windows.Media.Ocr.OcrEngine` |
-| **贴图 / 热键 / 凭据** | 无边框 `NSPanel` / Carbon HotKey / Keychain | `WS_EX_TOPMOST` / Win32 `RegisterHotKey` / CredMan |
+| **Single-Frame Capture** | `SCScreenshotManager` → `CVPixelBuffer` | DXGI Desktop Duplication → `ID3D11Texture2D` |
+| **Region Detection** | `CGWindowList` + Vision rectangle/text detection | `EnumWindows` / DWM + edge analysis + WinRT OCR |
+| **Privacy Filters & Export** | CoreImage padded context filters + CoreGraphics 1:1 export | Multi-pass CPU context filters + WIC / GDI+ export |
+| **Automatic Scrolling** | Click-through frame + `SCStream` + shared C++ stitcher | Click-through frame + WGC + shared C++ stitcher |
+| **Recording & GIF** | `SCRecordingOutput` (H.264 + system/mic audio) + streaming GIF | WGC + Media Foundation + WASAPI + streaming GIF |
+| **Offline OCR** | Swift Vision `RecognizeTextRequest` | WinRT `Windows.Media.Ocr.OcrEngine` |
+| **Pin / Hotkey / Secrets** | Borderless `NSPanel` / Carbon HotKey / Keychain | `WS_EX_TOPMOST` / Win32 `RegisterHotKey` / CredMan |
 
-### 工程结构
+### Repository Layout
 
 ```text
-apps/kacha/                   Flutter 桌面界面、macOS / Windows 宿主工程
-packages/annotation_engine/   矢量标注绘制、命中检测、快照撤销栈与 Retina 离屏渲染
-packages/native_capture_kit/  Pigeon 跨端契约、Swift / C++ 后端、共享长图拼接与 GIF 编码器
-scripts/                      macOS 可视化拖拽 DMG 与 Windows 安装包脚本、原生回归测试
-tests/                        共享 C++ 算法测试与 macOS 原生测试
-.github/workflows/ci.yml      macOS 15 & Windows 双端编译、测试与打包 CI
+apps/kacha/                   Flutter desktop app, bundled Noto Sans SC font, macOS & Windows runners
+packages/annotation_engine/   Vector rendering, hit-testing, snapshot undo stack, Retina offscreen export
+packages/native_capture_kit/  Pigeon cross-platform contract, Swift/C++ backends, shared stitcher & GIF encoder
+scripts/                      macOS drag-to-Applications DMG builder, Windows installer script, native tests
+tests/                        Shared C++ algorithm tests & macOS native regression suites
+.github/workflows/ci.yml      Automated macOS 15 & Windows build, test, and packaging CI
 ```
 
 ---
 
-## 本地开发与构建
+## Development
 
-### 环境要求
+### Prerequisites
 - **Flutter 3.44.0 / Dart 3.12+**
-- **macOS**：macOS 15+、Xcode
-- **Windows**：Visual Studio C++ desktop workload（C++20 / Windows SDK）、Inno Setup 6（仅打包需要）
+- **macOS**: macOS 15+, Xcode
+- **Windows**: Visual Studio C++ desktop workload (C++20 / Windows SDK), Inno Setup 6 (for packaging)
 
-### 启动热重载开发
+### Hot-Reload Dev Loop
 
 ```sh
 flutter pub get
 cd apps/kacha
-flutter run -d macos    # Windows 使用 flutter run -d windows
+flutter run -d macos    # or flutter run -d windows
 ```
 
-运行后在终端按 `r` 即可毫秒级热重载，按 `R` 热重启。
+Press `r` in the terminal for sub-second hot reload, or `R` for hot restart.
 
 <details>
-<summary><b>macOS 开发期免反复重新授权配置（强烈推荐）</b></summary>
+<summary><b>macOS Dev Tip: Avoid Repeated Screen Recording Re-Authorization</b></summary>
 
-1. **在终端里执行 `flutter run -d macos` 时**：  
-   macOS TCC 会把责任进程归属到启动它的终端（如 `Terminal.app`）。在 **系统设置 → 隐私与安全性 → 录屏与系统录音** 中为 **终端（`Terminal.app`）** 勾选一次权限并重启终端，之后终端热更新开发永久免掉权。
+1. **When running `flutter run -d macos` from Terminal**:  
+   macOS TCC attributes Screen Recording to the responsible parent process (e.g., `Terminal.app`). Grant Screen Recording once to your terminal app in *System Settings → Privacy & Security → Screen & System Audio Recording* and restart the terminal.
 
-2. **独立运行 `.app` 或反复打包桌面版时保持权限继承**：  
-   默认 Ad-hoc 签名（`-`）每次重编都会改变二进制哈希。可在本地钥匙串创建一把免费自签名代码签名证书：
-   - 打开 **钥匙串访问 → 证书助理 → 创建证书**，名称填写 **`Kacha Dev`**，证书类型选 **代码签名**；
-   - 双击刚创建的 `Kacha Dev`，展开 **信任**，将 **代码签名** 设为 **始终信任**；
-   - 创建 `apps/kacha/macos/Runner/Configs/LocalSigning.xcconfig`（已被 `.gitignore` 忽略，不影响 CI）：
+2. **Keeping permissions across local `.app` / DMG rebuilds**:  
+   Ad-hoc signing (`-`) changes the binary CDHash on every rebuild. Create a free local self-signed Code Signing certificate:
+   - Open **Keychain Access → Certificate Assistant → Create a Certificate**, set Name to **`Kacha Dev`** and Certificate Type to **Code Signing**;
+   - Double-click **`Kacha Dev`**, expand **Trust**, and set **Code Signing** to **Always Trust**;
+   - Create `apps/kacha/macos/Runner/Configs/LocalSigning.xcconfig` (gitignored, does not affect CI):
      ```xcconfig
      CODE_SIGN_IDENTITY = Kacha Dev
      CODE_SIGN_STYLE = Manual
      ```
-   - 之后无论是 `flutter build macos` 还是 `bash scripts/build_macos_desktop.sh`，都会自动使用 `Kacha Dev` 稳定签名，授权一次即可跨重编继承。
+   - Both `flutter build macos` and `bash scripts/build_macos_desktop.sh` will automatically sign with `Kacha Dev`, preserving TCC grants across rebuilds.
 
 </details>
 
 <details>
-<summary><b>打包安装包（macOS 可视化拖拽 DMG / Windows Setup）</b></summary>
+<summary><b>Build Installers (macOS Drag-to-Applications DMG / Windows Setup)</b></summary>
 
 ```sh
-# macOS：构建支持自动滚动的桌面版与可视化拖拽安装 DMG（输出到 dist/）
+# macOS: build non-sandboxed desktop app and visual drag-to-Applications DMG (outputs to dist/)
 bash scripts/build_macos_desktop.sh
 
-# 可选：配置正式签名与公证环境变量
+# Optional: sign & notarize for distribution
 # DEVELOPER_ID_APPLICATION="Developer ID Application: ..." NOTARY_PROFILE="..." bash scripts/build_macos_desktop.sh
 
-# Windows：先构建 Release，再打包安装程序
+# Windows: build Release and package Inno Setup installer
 cd apps/kacha && flutter build windows --release
 cd ../.. && powershell -File scripts/package_windows.ps1
 ```
@@ -189,23 +205,23 @@ cd ../.. && powershell -File scripts/package_windows.ps1
 </details>
 
 <details>
-<summary><b>全量本地校验与测试命令（与 CI 一致）</b></summary>
+<summary><b>Local Verification & Test Suite (Matches CI)</b></summary>
 
 ```sh
-# 1. 重新生成并校对 Pigeon 三端桥接代码
+# 1. Regenerate and verify Pigeon bindings
 dart run pigeon --input packages/native_capture_kit/pigeons/capture_api.dart
 
-# 2. 静态分析、格式检查与全部 Dart / Widget 测试
+# 2. Static analysis, formatting, and Dart / Widget tests
 flutter analyze
 dart format --output=none --set-exit-if-changed apps/kacha/lib apps/kacha/test packages/annotation_engine packages/native_capture_kit/pigeons
 flutter test packages/annotation_engine/test apps/kacha/test
 
-# 3. 共享 C++ 算法测试
+# 3. Shared C++ algorithm tests
 cmake -S tests -B build/native-tests
 cmake --build build/native-tests --config Release
 ctest --test-dir build/native-tests -C Release --output-on-failure
 
-# 4. macOS 原生回归测试
+# 4. macOS native regression tests
 bash scripts/test_macos_regions.sh
 bash scripts/test_macos_live.sh
 bash scripts/test_automatic_scroll.sh
@@ -215,8 +231,8 @@ bash scripts/test_automatic_scroll.sh
 
 ---
 
-## 文档与当前状态
+## Documentation & Current Status
 
-- 详细设计、功能矩阵与实机验证记录见：[架构与待办](docs/architecture.md) · [实施状态](docs/implementation-status.md) · [验收清单](docs/acceptance.md) · [原始需求](docs/original-requirements.txt)。
-- **已知边界**：进程内截图历史仅保留最近 8 条；长截图上限 `30,000 px` / `3,200 万` 像素；GIF 最长 900 帧 / 60 秒 / 128 MB（RGB332 量化）；Windows 捕获与音频硬件矩阵尚待实机验收；正式 Developer ID 签名、公证与商店提审尚未完成。
-- 本仓库暂未授予开源许可。
+- Detailed design notes and verification logs: [Architecture](docs/architecture.md) · [Implementation Status](docs/implementation-status.md) · [Acceptance Checklist](docs/acceptance.md) · [Original Requirements](docs/original-requirements.txt).
+- **Known limits**: In-memory session history retains the latest 8 captures; scrolling capture caps at `30,000 px` / `32M` pixels; GIF recording caps at 900 frames / 60s / 128 MB (RGB332 quantization); full Windows hardware matrix testing and Apple Developer ID notarization are pending.
+- No open-source license has been granted for this repository yet.
