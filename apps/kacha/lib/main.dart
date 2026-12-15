@@ -546,15 +546,35 @@ class _KachaHomeState extends State<KachaHome>
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(9),
+                      width: 42,
+                      height: 42,
                       decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1816221C),
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
                       ),
-                      child: const Icon(
-                        Icons.center_focus_strong_rounded,
-                        color: Colors.white,
-                        size: 23,
+                      child: Image.asset(
+                        'assets/app_icon.png',
+                        width: 42,
+                        height: 42,
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (_, _, _) => Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: accent,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.crop_free_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
