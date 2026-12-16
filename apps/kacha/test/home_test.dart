@@ -73,6 +73,49 @@ void main() {
     expect(attempts, 2);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('failed hotkey returns from settings with a visible retry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    reply(
+      'capabilities',
+      (_) => [
+        CaptureCapabilities(
+          screenshot: true,
+          ocr: true,
+          pin: true,
+          settings: true,
+        ),
+      ],
+    );
+    reply('checkScreenCapturePermission', (_) => [CapturePermission.granted]);
+    reply('getPreferences', (_) => ['{}']);
+    final attempts = <bool>[];
+    reply('startCaptureSession', (args) {
+      attempts.add((args as List).first as bool);
+      return ['native-error', '兼容模式截图失败', null];
+    });
+    await tester.pumpWidget(const KachaApp(initialLocale: Locale('zh')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    expect(find.text('界面语言'), findsOneWidget);
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'dev.flutter.pigeon.native_capture_kit.CaptureFlutterApi.onGlobalHotkeyTriggered',
+      CaptureFlutterApi.pigeonChannelCodec.encodeMessage(null),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('兼容模式截图失败'), findsOneWidget);
+    await tester.tap(find.text('开始截图'));
+    await tester.pumpAndSettle();
+    expect(attempts, [true, false]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('denied permission never captures or prompts on repeated hotkeys', (
     tester,
   ) async {

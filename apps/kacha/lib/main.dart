@@ -282,6 +282,8 @@ class _KachaHomeState extends State<KachaHome>
     } catch (e) {
       if (mounted) {
         setState(() {
+          // Capture errors are displayed on the dashboard, not in settings.
+          if (fromHotkey) navIndex = 0;
           error = readableError(e);
           if (e is PlatformException &&
               (e.code == 'capture-denied' || e.code == 'permission-required')) {

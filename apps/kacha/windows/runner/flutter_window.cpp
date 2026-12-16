@@ -26,8 +26,10 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
-  RegisterPlugins(flutter_controller_->engine());
+  // CaptureKit resolves GA_ROOT during registration. Bind the view first so
+  // WM_HOTKEY and tray events reach the runner's top-level window procedure.
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  RegisterPlugins(flutter_controller_->engine());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     const auto args = GetCommandLineArguments();

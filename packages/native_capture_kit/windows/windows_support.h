@@ -12,7 +12,7 @@ namespace native_capture_kit {
 std::wstring Wide(const std::string &text);
 std::string Utf8(const std::wstring &text);
 void Check(HRESULT hr);
-Pixels CaptureMonitor(HMONITOR monitor);
+Pixels CaptureMonitor(HMONITOR monitor, const RECT &bounds);
 Pixels LoadImageFile(const std::wstring &path);
 Pixels LoadImageBytes(const std::vector<uint8_t> &bytes);
 Pixels Crop(const Pixels &source, int x, int y, int width, int height);

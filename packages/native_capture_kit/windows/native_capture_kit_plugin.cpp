@@ -693,7 +693,7 @@ struct NativeCaptureKitPlugin::Impl {
                    old_rect.right - old_rect.left,
                    old_rect.bottom - old_rect.top, SWP_FRAMECHANGED);
       if (restore) {
-        ShowWindow(hwnd, SW_SHOW);
+        ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
         SetForegroundWindow(hwnd);
       } else if (IsWindow(previous))
         SetForegroundWindow(previous);
@@ -813,7 +813,7 @@ void NativeCaptureKitPlugin::StartCaptureSession(
           return TRUE;
         },
         reinterpret_cast<LPARAM>(&monitors));
-    POINT cursor;
+    POINT cursor{};
     GetCursorPos(&cursor);
     EncodableList displays;
     for (auto monitor : monitors) {
@@ -821,13 +821,14 @@ void NativeCaptureKitPlugin::StartCaptureSession(
       f->monitor = monitor;
       MONITORINFO info{};
       info.cbSize = sizeof(info);
-      GetMonitorInfo(monitor, &info);
+      if (!GetMonitorInfo(monitor, &info))
+        throw std::runtime_error("显示器配置已改变，请重新截图。");
       f->rect = info.rcMonitor;
       UINT x = 96, y = 96;
       GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y);
       f->scale = x / 96.0;
       f->id = std::to_string(reinterpret_cast<uintptr_t>(monitor));
-      f->pixels = std::make_shared<Pixels>(CaptureMonitor(monitor));
+      f->pixels = std::make_shared<Pixels>(CaptureMonitor(monitor, f->rect));
       for (size_t a = 3; a < f->pixels->bgra.size(); a += 4)
         f->pixels->bgra[a] = 255;
       i.Windows(*f);
@@ -852,6 +853,9 @@ void NativeCaptureKitPlugin::StartCaptureSession(
     SetTimer(i.hwnd, kTimer, 40, nullptr);
     result(kacha::CaptureSession(i.session, i.active, displays));
   } catch (const std::exception &e) {
+    // A failed background capture must not leave the error in a hidden window.
+    if (from_hotkey && i.overlay)
+      i.restore = true;
     i.Cleanup();
     result(Error(e));
   }

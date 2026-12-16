@@ -1,4 +1,5 @@
 #include "windows_support.h"
+#include "windows_snapshot.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -34,39 +35,45 @@ void Check(HRESULT hr) {
     throw std::runtime_error("Windows operation failed: " +
                              std::to_string(static_cast<unsigned long>(hr)));
 }
-Pixels CaptureMonitor(HMONITOR monitor) {
+static Pixels CaptureDxgi(HMONITOR monitor) {
+  using snapshot::CheckDxgi;
   ComPtr<IDXGIFactory1> factory;
-  Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+  CheckDxgi(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
   for (UINT a = 0;; ++a) {
     ComPtr<IDXGIAdapter1> adapter;
-    if (factory->EnumAdapters1(a, &adapter) == DXGI_ERROR_NOT_FOUND)
+    const HRESULT adapter_hr = factory->EnumAdapters1(a, &adapter);
+    if (adapter_hr == DXGI_ERROR_NOT_FOUND)
       break;
+    CheckDxgi(adapter_hr);
     for (UINT o = 0;; ++o) {
       ComPtr<IDXGIOutput> output;
-      if (adapter->EnumOutputs(o, &output) == DXGI_ERROR_NOT_FOUND)
+      const HRESULT output_hr = adapter->EnumOutputs(o, &output);
+      if (output_hr == DXGI_ERROR_NOT_FOUND)
         break;
+      CheckDxgi(output_hr);
       DXGI_OUTPUT_DESC desc{};
-      Check(output->GetDesc(&desc));
+      CheckDxgi(output->GetDesc(&desc));
       if (desc.Monitor != monitor)
         continue;
       ComPtr<ID3D11Device> device;
       ComPtr<ID3D11DeviceContext> context;
-      Check(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
-                              D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                              D3D11_SDK_VERSION, &device, nullptr, &context));
+      CheckDxgi(D3D11CreateDevice(
+          adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+          D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+          &device, nullptr, &context));
       ComPtr<IDXGIOutput1> output1;
-      Check(output.As(&output1));
+      CheckDxgi(output.As(&output1));
       ComPtr<IDXGIOutputDuplication> duplication;
-      Check(output1->DuplicateOutput(device.Get(), &duplication));
+      CheckDxgi(output1->DuplicateOutput(device.Get(), &duplication));
       DXGI_OUTDUPL_FRAME_INFO info{};
       ComPtr<IDXGIResource> resource;
-      Check(duplication->AcquireNextFrame(1500, &info, &resource));
+      CheckDxgi(duplication->AcquireNextFrame(1500, &info, &resource));
       struct Release {
         IDXGIOutputDuplication *d;
         ~Release() { d->ReleaseFrame(); }
       } release{duplication.Get()};
       ComPtr<ID3D11Texture2D> texture;
-      Check(resource.As(&texture));
+      CheckDxgi(resource.As(&texture));
       D3D11_TEXTURE2D_DESC td{};
       texture->GetDesc(&td);
       td.Usage = D3D11_USAGE_STAGING;
@@ -74,10 +81,10 @@ Pixels CaptureMonitor(HMONITOR monitor) {
       td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
       td.MiscFlags = 0;
       ComPtr<ID3D11Texture2D> staging;
-      Check(device->CreateTexture2D(&td, nullptr, &staging));
+      CheckDxgi(device->CreateTexture2D(&td, nullptr, &staging));
       context->CopyResource(staging.Get(), texture.Get());
       D3D11_MAPPED_SUBRESOURCE mapped{};
-      Check(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+      CheckDxgi(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
       Pixels raw;
       raw.width = static_cast<int>(td.Width);
       raw.height = static_cast<int>(td.Height);
@@ -119,7 +126,11 @@ Pixels CaptureMonitor(HMONITOR monitor) {
       return rotated;
     }
   }
-  throw std::runtime_error("Display unavailable");
+  throw snapshot::DxgiError(DXGI_ERROR_NOT_FOUND);
+}
+Pixels CaptureMonitor(HMONITOR monitor, const RECT &bounds) {
+  return snapshot::Capture([&] { return CaptureDxgi(monitor); },
+                           [&] { return snapshot::CaptureDesktop(bounds); });
 }
 static Pixels Decode(Gdiplus::Bitmap &bitmap) {
   if (bitmap.GetLastStatus() != Gdiplus::Ok)
