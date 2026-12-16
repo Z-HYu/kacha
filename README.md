@@ -1,124 +1,81 @@
 <div align="center">
 
-<img src="apps/kacha/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png" width="104" height="104" alt="Kacha App Icon" />
+<img src="apps/kacha/assets/app_icon.png" width="76" height="76" alt="" />
 
 # Kacha
 
-**Snap, annotate, pin, scroll, and record — fast, native, and 100% offline.**
+**Capture a scrolling page, mark the detail that matters, and paste it into a bug report.**
 
-[![Desktop CI](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml/badge.svg)](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml)
-![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B-202923?logo=apple&logoColor=white)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-202923?logo=windows&logoColor=white)
-![Offline First](https://img.shields.io/badge/Privacy-100%25%20Offline-277B62)
+A screenshot and screen recording tool for macOS and Windows with floating pins and offline OCR.
 
-**English** · [简体中文](README.zh-CN.md)
+[**简体中文**](README.zh-CN.md) · [Get started](#installation) · [Shortcuts](#shortcuts) · [Report a problem](https://github.com/Z-HYu/kacha/issues/new?template=capture.yml) · [Build from source](#developers)
 
-<p>
-  <a href="#highlights">✨ Highlights</a> ·
-  <a href="#features">📸 Features</a> ·
-  <a href="#screenshots">🖼️ Screenshots</a> ·
-  <a href="#shortcuts">⌨️ Shortcuts</a> ·
-  <a href="#installation">📦 Install</a> ·
-  <a href="#developers">🛠️ Developers</a>
-</p>
-
-<br />
-
-<img src="docs/screenshots/workspace.png" alt="Kacha Workspace" width="880" />
+<img src="docs/screenshots/editor-en.png" alt="Kacha's screenshot editor with a red arrow and rectangle highlighting a 286 ms spike in a sample chart" width="960" />
 
 </div>
 
----
+**Try it on the chart above.** Press `⇧⌘A` on Mac or `Ctrl+Shift+A` on Windows. Drag around the chart, mark the peak with the arrow tool, then press `Enter` to copy. Paste into an issue or a message.
 
-<a id="highlights"></a>
-
-## ✨ Highlights
-
-| | |
-| :--- | :--- |
-| ⚡ **Native & Instant** | Quietly lives in your menu bar or system tray. Hit a hotkey, capture at full Retina / multi-DPI clarity, and jump right back to work. |
-| 🔒 **Offline-First Privacy** | Screenshots, redaction, and OCR run entirely on your device. No accounts, no subscriptions, zero telemetry. |
-| 🔕 **Zero Distractions** | Staged toolbars only appear when you need them. No noisy toast popups, no mandatory save dialogs blocking your flow. |
-| 🌍 **Bilingual Ready** | Instant live switching between **System / 简体中文 / English** with zero restart. |
-
----
-
-<a id="features"></a>
-
-## 📸 What You Can Do
-
-### 🎯 Smart Capture & Color Picker
-- **Auto-snap regions**: Hover to detect windows, cards, and text blocks automatically; press `Tab` to cycle nested areas or drag freely.
-- **Effortless resizing**: Drag inside to move, or drag any of the 4 corners / 4 edges to adjust — no accidental strokes while repositioning.
-- **Magnifier loupe**: Zoom in pixel-by-pixel before selecting, and press `C` to copy the exact `#RRGGBB` color code.
-- **Multi-monitor ready**: Follows your cursor seamlessly across displays and locks cleanly once you select.
-
-### 🎨 Re-Editable Annotations & Soft Redaction
-- **Inline on-canvas text**: Click anywhere to type directly on the image with live color/size preview and a drag handle to reposition.
-- **Clean blur & mosaic**: Soft privacy blur that keeps edges smooth without leaking text underneath; 3 quick size dots control stroke width, font size, and redaction strength.
-- **Edit anytime**: Click any committed shape, arrow, pen stroke, text, or blur block to **move, recolor, resize, double-click to re-edit text, or press `Delete`** — all with full Undo / Redo.
-
-### 📜 Scrolling Capture & Screen Recording
-- **Auto-scrolling long screenshots**: Pick any scrollable area and let Kacha scroll and stitch it automatically. Watch a compact live preview docked under the floating bar, then land **straight in the full annotation editor** when done.
-- **MP4 / MOV / GIF recording**: Capture any region with optional system audio, microphone, and 30/60 fps — your last choices are remembered automatically.
-
-### 📌 Borderless Pin, Offline OCR & Optional AI
-- **In-place floating pins**: Pin any screenshot right where you captured it. Drag anywhere, **scroll to zoom (`0.25×`–`4×`)**, double-click or press `Esc` to dismiss, or right-click to copy, save, OCR, re-annotate, or ask AI.
-- **Offline text extraction (OCR)**: Extract selectable Chinese & English text locally in one click.
-- **Optional BYOK AI**: Bring your own OpenAI-compatible HTTPS API or local **Ollama / LM Studio** server. Disabled by default and only sends content when you explicitly click **Send**.
-
----
-
-<a id="screenshots"></a>
-
-## 🖼️ Screenshots
-
-<div align="center">
-  <img src="docs/screenshots/settings.png" alt="Kacha Settings" width="880" />
-  <br />
-  <sub>Clean desktop settings with keycap shortcut recording, auto-save folder, instant language switching, and optional BYOK AI.</sub>
-</div>
-
----
-
-<a id="shortcuts"></a>
-
-## ⌨️ Shortcuts
-
-| When | Shortcut | Action |
-| :--- | :--- | :--- |
-| 🌍 **Anywhere** | `⇧⌘A` / `Ctrl+Shift+A` *(customizable)* | Start capture — or press again to finish scrolling / recording |
-| 🎯 **Before selecting** | `Tab` / `Shift+Tab` | Cycle detected regions (Text → Card → Window → Screen) |
-| 🎨 **Before selecting** | `C` | Copy center pixel `#RRGGBB` hex color |
-| ✅ **After selecting** | `Enter` / `⌘C` / `⌘S` | Copy to clipboard / Save As PNG |
-| ↩️ **Editing** | `⌘Z` / `⌘⇧Z` / `Delete` | Undo / Redo / Delete selected annotation |
-| ✍️ **Typing text** | `Enter` / `⌘+Enter` / `Esc` | New line / Commit text / Cancel |
-| ❌ **Dismiss** | `Right-click` / `Esc` | Clear selection / Exit capture or close pinned window |
-
-> [!TIP]
-> Record any custom global shortcut (such as `⇧⌘4`, `⌃⌥S`, or `F2`) in **Settings → Global Capture Shortcut**.
-
----
+If Kacha helps, **Star** [the repository](https://github.com/Z-HYu/kacha) to find it again. For new versions, choose **Watch → Custom → Releases → Apply** or follow the [release feed](https://github.com/Z-HYu/kacha/releases.atom).
 
 <a id="installation"></a>
 
-## 📦 Installation
+## Get started
 
-- 🍎 **macOS 15+**: Download the `.dmg` installer, open it, and drag **`Kacha.app` → `Applications`**.
-- 🪟 **Windows 10 / 11**: Run `Kacha-Setup-x64.exe` (standard per-user installer).
+[![Desktop CI](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml/badge.svg)](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml)
 
-### 🔑 First-Time macOS Permissions
-1. Click **Grant Screen Recording** in the Workspace — Kacha opens *System Settings* along with a floating **Permission Helper** card.
-2. Simply **drag the `Kacha.app` icon from the helper card into the System Settings list** and toggle it on.
-3. Automatic scrolling capture uses **Accessibility** permission, which can be granted the exact same way *(regular screenshots don't need it)*.
+Kacha is in development. [Check Releases](https://github.com/Z-HYu/kacha/releases) for published builds. If no release is available, [build locally](#developers) or sign in to GitHub, open the latest successful **main** run in [Desktop CI](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml?branch=main), and unzip the matching artifact.
 
----
+| System | Test build | First launch |
+| --- | --- | --- |
+| macOS 15+ | `kacha-macOS` → `dist/Kacha-dev.dmg` | Drag Kacha into Applications. In Workspace, click **Grant Screen Recording** and follow the system prompts. |
+| Windows 10 (build 19044+) or 11, x64 | `kacha-Windows` → `dist/Kacha-Setup-x64.exe` | Install for your user account and launch Kacha from Start. |
+
+These development builds may trigger OS security warnings. The macOS test build is not notarized. Windows builds pass CI but still need on-device testing. [See what has been verified](docs/implementation-status.md).
+
+<a id="features"></a>
+
+## Three ways to use Kacha
+
+- **Share a long page.** Choose **Scrolling Capture**, select the scrolling content without the browser toolbar, then press `Enter`. Annotate the stitched image before copying it. Automatic scrolling on macOS requires the desktop build and Accessibility permission.
+- **Keep a reference in view.** Pin a design next to your app, scroll over the pin to zoom, and double-click to dismiss. To copy text from a screenshot, use **Extract Text** for on-device Chinese and English OCR.
+- **Show a bug in motion.** Record a region as a GIF or MP4, or choose MOV on macOS. Video recording supports optional system audio and microphone input.
+
+**Editing a screenshot?** Click a shape or arrow to move or recolor it, double-click text to revise it, or brush over an area with blur or mosaic. Crop out sensitive information before posting.
+
+Capture and OCR work without an account or network connection. AI is optional and disabled by default. When you click **Send**, Kacha sends the chosen text or image to the endpoint you configured. You can use an OpenAI-compatible HTTPS endpoint or a local server such as Ollama.
+
+<a id="shortcuts"></a>
+
+## Shortcuts
+
+| Task | macOS | Windows |
+| --- | --- | --- |
+| Start capture or finish scrolling / recording | `⇧⌘A` | `Ctrl+Shift+A` |
+| Cycle detected regions before selecting | `Tab` / `Shift+Tab` | `Tab` / `Shift+Tab` |
+| Copy the pixel color before selecting | `C` | `C` |
+| Copy screenshot / save PNG | `⌘C` / `⌘S` | `Ctrl+C` / `Ctrl+S` |
+| Undo / redo | `⌘Z` / `⇧⌘Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
+| Delete selected annotation / cancel | `Delete` / `Esc` | `Delete` / `Esc` |
+
+If another app uses the shortcut, change it in **Settings → Global Capture Shortcut**.
+
+<a id="screenshots"></a>
+
+<details>
+<summary>Workspace and settings</summary>
+
+![Capture, OCR, pinning and recording in the Kacha workspace](docs/screenshots/workspace.png)
+
+![Keyboard shortcut, language, save location and optional AI settings](docs/screenshots/settings.png)
+
+</details>
 
 <a id="developers"></a>
 
 ## 🛠️ For Developers
 
-Kacha is built with **Flutter 3.44** on top of native **Swift** (macOS 15+) and **C++20** (Windows) capture plugins. See [docs/architecture.md](docs/architecture.md) for the zero-copy rendering pipeline and system design.
+Kacha is built with **Flutter 3.44** on top of native **Swift** (macOS 15+) and **C++20** (Windows) capture plugins. See [docs/architecture.md](docs/architecture.md) for details on native capture, texture rendering and memory use.
 
 <details>
 <summary>🚀 <b>Run locally with Hot Reload</b></summary>

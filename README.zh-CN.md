@@ -1,124 +1,81 @@
 <div align="center">
 
-<img src="apps/kacha/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png" width="104" height="104" alt="Kacha 咔嚓图标" />
+<img src="apps/kacha/assets/app_icon.png" width="76" height="76" alt="" />
 
 # Kacha · 咔嚓
 
-**截图、标注、贴图、长截图与录屏 —— 轻巧原生，100% 离线优先。**
+**把长网页截成一张图，圈出关键位置，直接粘贴到问题报告里。**
 
-[![Desktop CI](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml/badge.svg)](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml)
-![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B-202923?logo=apple&logoColor=white)
-![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-202923?logo=windows&logoColor=white)
-![Offline First](https://img.shields.io/badge/隐私-100%25%20离线处理-277B62)
+适用于 macOS 和 Windows，支持截图标注、置顶贴图、离线文字识别和区域录屏。
 
-[English](README.md) · **简体中文**
+[English](README.md) · [安装试用](#installation) · [快捷键](#shortcuts) · [反馈问题](https://github.com/Z-HYu/kacha/issues/new?template=capture.yml) · [源码构建](#developers)
 
-<p>
-  <a href="#highlights">✨ 产品亮点</a> ·
-  <a href="#features">📸 核心功能</a> ·
-  <a href="#screenshots">🖼️ 界面预览</a> ·
-  <a href="#shortcuts">⌨️ 快捷键</a> ·
-  <a href="#installation">📦 安装使用</a> ·
-  <a href="#developers">🛠️ 开发者</a>
-</p>
-
-<br />
-
-<img src="docs/screenshots/workspace.png" alt="Kacha 工作台" width="880" />
+<img src="docs/screenshots/editor-zh.png" alt="咔嚓截图编辑器，用红框和箭头标出示例图中 286 毫秒的峰值" width="960" />
 
 </div>
 
----
+**用上图试一次。** 在 Mac 上按 `⇧⌘A`，Windows 上按 `Ctrl+Shift+A`，拖动框选图表。用箭头指出峰值，按 `Enter` 复制，就能粘贴到工单或聊天窗口。
 
-<a id="highlights"></a>
-
-## ✨ 产品亮点
-
-| | |
-| :--- | :--- |
-| ⚡ **原生极速 · 高清无损** | 菜单栏 / 系统托盘静默常驻，随时快捷键呼出；Retina 与多屏高分屏下保持原始清晰度，随截随用。 |
-| 🔒 **完全离线 · 零打扰** | 截图、打码、贴图与中英文字识别全部在本机离线完成。无需登录、无订阅、零遥测统计。 |
-| 🔕 **专注流畅的交互** | 工具栏按阶段出现，未选区前极简克制；无多余 Toast 提示弹窗，长截图完成后直进编辑，不中断思路。 |
-| 🌍 **中英双语实时切换** | 内置 **跟随系统 / 简体中文 / English**，设置页一键即时生效，无需重启应用。 |
-
----
-
-<a id="features"></a>
-
-## 📸 核心功能
-
-### 🎯 智能选区与取色
-- **自动吸附识别**：鼠标悬停即可识别窗口、卡片与文字区块；按 `Tab` 切换嵌套层级，随时自由拖拽框选。
-- **直觉化调整选区**：选区后拖动内部平移，拖动四角或四边精准缩放，不再误触画笔。
-- **像素级放大镜**：选区前实时跟随放大，按 `C` 一键复制中心像素的 `#RRGGBB` 色值。
-- **多屏无缝切换**：跨显示器自动跟随鼠标，框选后自动锁定当前屏幕。
-
-### 🎨 可二次编辑标注与柔和打码
-- **画布原位输入文字**：点击画面直接插入透明文本框，颜色字号所见即所得，自带拖拽手柄随时调整位置。
-- **自然柔和的隐私打码**：支持柔和毛玻璃模糊与像素马赛克，边缘顺滑不漏字；工具栏 3 档圆点直接调节粗细、字号与打码强度。
-- **落画后随时再改**：单击任意已画好的方框、箭头、画笔、文字或打码块，即可**拖动位置、换色、调大小、双击改字或按 `Delete` 单独删除**，全程支持撤销与重做。
-
-### 📜 自动长截图与区域录屏
-- **自动滚屏长截图**：框选可滚动区域后自动滚动并拼接长图；顶部紧凑悬浮条右侧附带实时缩放预览，完成后**直接进入完整标注编辑器**，无需先弹保存框。
-- **MP4 / MOV / GIF 区域录屏**：支持按需勾选系统声音、麦克风与 30/60fps，自动记忆上次配置，再次按全局快捷键即可一键结束。
-
-### 📌 无边框贴图、离线 OCR 与可选 AI
-- **原地无边框贴图**：在截图原位直接悬浮置顶；支持拖动、**滚轮无级缩放（`0.25×`–`4×`）**、双击或 `Esc` 关闭，右键可复制、保存、提取文字、重新标注或询问 AI。
-- **本机离线 OCR**：一键提取图片中的中英文文字，纯本地快速识别。
-- **可选自带密钥 AI**：支持 OpenAI 兼容接口及本机 **Ollama / LM Studio**；默认关闭，只有主动点击「发送」才会提交内容。
-
----
-
-<a id="screenshots"></a>
-
-## 🖼️ 界面预览
-
-<div align="center">
-  <img src="docs/screenshots/settings.png" alt="Kacha 设置界面" width="880" />
-  <br />
-  <sub>清爽的桌面端设置页：键帽式快捷键录制、自动保存目录、中英文实时切换与可选 AI 配置。</sub>
-</div>
-
----
-
-<a id="shortcuts"></a>
-
-## ⌨️ 快捷键
-
-| 场景 | 快捷键 | 作用 |
-| :--- | :--- | :--- |
-| 🌍 **全局** | `⇧⌘A` / `Ctrl+Shift+A` *（可自定义）* | 随时开始截图；长截图或录屏中再次按下直接完成 |
-| 🎯 **选区前** | `Tab` / `Shift+Tab` | 在嵌套识别区域间切换（文字 → 卡片 → 窗口 → 全屏） |
-| 🎨 **选区前** | `C` | 复制放大镜中心像素的 `#RRGGBB` 色值 |
-| ✅ **选区后** | `Enter` / `⌘C` / `⌘S` | 复制到剪贴板 / 另存为 PNG |
-| ↩️ **编辑标注** | `⌘Z` / `⌘⇧Z` / `Delete` | 撤销 / 重做 / 删除当前选中的标注 |
-| ✍️ **原位输字** | `Enter` / `⌘+Enter` / `Esc` | 换行 / 提交文字 / 取消输入 |
-| ❌ **取消关闭** | `右键` / `Esc` | 取消当前选区 / 退出截图或关闭贴图 |
-
-> [!TIP]
-> 在 **设置 → 全局截图快捷键** 中，点击录制槽即可自由录入任意组合键（如 `⇧⌘4`、`⌃⌥S`、`F2`）。
-
----
+觉得好用，可以在[仓库首页](https://github.com/Z-HYu/kacha)点 **Star** 收藏。想收到新版通知，选择 **Watch → Custom → Releases → Apply**，也可以[订阅版本动态](https://github.com/Z-HYu/kacha/releases.atom)。
 
 <a id="installation"></a>
 
-## 📦 安装使用
+## 安装试用
 
-- 🍎 **macOS 15+**：下载 `.dmg` 安装包，打开后将 **`Kacha.app` 拖入 `Applications`** 即可。
-- 🪟 **Windows 10 / 11**：运行 `Kacha-Setup-x64.exe` 按引导安装。
+[![桌面端构建](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml/badge.svg)](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml)
 
-### 🔑 macOS 首次权限授权（支持拖拽添加）
-1. 在工作台点击 **开启屏幕录制权限**，Kacha 会自动打开系统设置，并在右侧弹出悬浮的 **授权助手** 卡片。
-2. 直接将卡片中的 **`Kacha.app` 图标拖进系统设置列表** 并打开开关即可。
-3. 使用自动长截图时，按同样方式授予 **辅助功能** 权限*（普通截图无需此权限）*。
+咔嚓还在开发中。可在 [Releases](https://github.com/Z-HYu/kacha/releases) 查看已发布版本。若暂无发布版，可[从源码构建](#developers)，或登录 GitHub，在[桌面端构建记录](https://github.com/Z-HYu/kacha/actions/workflows/ci.yml?branch=main)中打开最近一次成功的 **main** 构建，从 **Artifacts** 下载对应压缩包并解压。
 
----
+| 系统 | 测试包 | 首次启动 |
+| --- | --- | --- |
+| macOS 15 及以上 | `kacha-macOS` → `dist/Kacha-dev.dmg` | 把咔嚓拖入「应用程序」。在工作台点击「开启屏幕录制权限」，按系统提示完成授权。 |
+| Windows 10（内部版本 19044 起）或 11，x64 | `kacha-Windows` → `dist/Kacha-Setup-x64.exe` | 按提示为当前用户安装，从开始菜单打开咔嚓。 |
+
+开发构建可能触发系统安全提示。macOS 测试包尚未公证，Windows 已通过自动构建，仍待实机验收。详见[验证记录与已知限制](docs/implementation-status.md)。
+
+<a id="features"></a>
+
+## 三个常用场景
+
+- **截一整页教程。** 在工作台点「自动长截图」，框选可滚动的正文，避开浏览器工具栏，按 `Enter` 开始。拼接完成后直接标注、复制。在 Mac 上自动滚动需要桌面版和辅助功能权限。
+- **对照设计稿改界面。** 把局部截图置顶，滚轮缩放，双击关闭。遇到无法选中的中英文，点「提取文字」即可在本机识别。
+- **录下偶发问题。** 框选区域录制 GIF 或 MP4，macOS 还支持 MOV。录制视频时可以按需开启系统声音和麦克风。
+
+**标注画错了也能改。** 单击方框或箭头可移动、换色，双击文字可重新编辑。支持模糊和马赛克，涉及敏感信息时建议直接裁掉相应区域。
+
+截图和文字识别无需登录、无需联网。AI 默认关闭，配置后只有点击「发送」才会把所选文字或图片提交到指定服务。可选用兼容 OpenAI 的 HTTPS 接口，也可以连接本机 Ollama。
+
+<a id="shortcuts"></a>
+
+## 快捷键
+
+| 操作 | macOS | Windows |
+| --- | --- | --- |
+| 开始截图，或结束长截图和录屏 | `⇧⌘A` | `Ctrl+Shift+A` |
+| 选区前切换识别层级 | `Tab` / `Shift+Tab` | `Tab` / `Shift+Tab` |
+| 选区前复制像素色值 | `C` | `C` |
+| 复制截图 / 另存 PNG | `⌘C` / `⌘S` | `Ctrl+C` / `Ctrl+S` |
+| 撤销 / 重做 | `⌘Z` / `⇧⌘Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
+| 删除选中标注 / 取消 | `Delete` / `Esc` | `Delete` / `Esc` |
+
+快捷键冲突时，可在「设置 → 全局截图快捷键」重新录制。
+
+<a id="screenshots"></a>
+
+<details>
+<summary>查看工作台与设置界面</summary>
+
+![咔嚓工作台中的截图、文字识别、贴图和录屏入口](docs/screenshots/workspace.png)
+
+![全局快捷键、语言、保存目录和可选 AI 设置](docs/screenshots/settings.png)
+
+</details>
 
 <a id="developers"></a>
 
 ## 🛠️ 开发者
 
-Kacha 基于 **Flutter 3.44** 搭配原生 **Swift**（macOS 15+）与 **C++20**（Windows）捕获插件构建。完整技术架构与零拷贝管线设计请参阅 [docs/architecture.md](docs/architecture.md)。
+Kacha 基于 **Flutter 3.44** 搭配原生 **Swift**（macOS 15+）与 **C++20**（Windows）捕获插件构建。原生捕获、纹理渲染和内存使用说明请参阅 [docs/architecture.md](docs/architecture.md)。
 
 <details>
 <summary>🚀 <b>本地热重载运行</b></summary>

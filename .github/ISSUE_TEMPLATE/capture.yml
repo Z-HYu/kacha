@@ -1,0 +1,34 @@
+name: Report a problem · 反馈问题
+description: Help reproduce an installation or capture problem. 安装或使用时遇到了问题。
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Remove private content and API keys. A sample image is enough.
+        反馈内容公开可见，请移除隐私信息和密钥，用示例图片即可。
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Kacha version · 操作系统与版本
+      placeholder: macOS 15.5, Kacha 0.1.0, Apple Silicon
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen? · 哪一步出了问题？
+      options:
+        - Installation or permissions · 安装或权限
+        - Capture or annotation · 截图或标注
+        - Scrolling capture · 长截图
+        - Pin or OCR · 贴图或文字识别
+        - Recording · 录屏
+        - Other · 其他
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and result · 操作与结果
+      description: Include the app you captured, what you expected and what happened. 请说明目标应用、操作步骤、预期和实际结果。
+      placeholder: "Chrome → Scrolling Capture → Enter → …"
+    validations:
+      required: true

@@ -22,6 +22,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/app_icon.png
+    - assets/fonts/OFL-LICENSE.txt
   fonts:
     - family: NotoSansSC
       fonts:
