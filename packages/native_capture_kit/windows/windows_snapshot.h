@@ -7,39 +7,35 @@
 
 namespace native_capture_kit::snapshot {
 
-// Preserve HRESULTs until we know whether a compatibility capture is safe.
-struct DxgiError : std::runtime_error {
-  explicit DxgiError(HRESULT hr)
-      : std::runtime_error("Desktop capture failed (DXGI " +
-                           std::to_string(static_cast<ULONG>(hr)) + ")"),
-        code(hr) {}
-  HRESULT code;
-};
+// Only explicitly recoverable DXGI failures may select another backend.
+// Access denial and disconnected sessions must propagate to the UI.
+struct DuplicationUnavailable {};
 
 inline void CheckDxgi(HRESULT hr) {
-  if (FAILED(hr))
-    throw DxgiError(hr);
+  if (SUCCEEDED(hr))
+    return;
+  switch (hr) {
+  case DXGI_ERROR_UNSUPPORTED:
+  case DXGI_ERROR_NOT_FOUND: // Some virtual displays have no DXGI output.
+  case DXGI_ERROR_NOT_CURRENTLY_AVAILABLE:
+  case DXGI_ERROR_WAIT_TIMEOUT:
+  case DXGI_ERROR_ACCESS_LOST:
+  case DXGI_ERROR_DEVICE_REMOVED:
+  case DXGI_ERROR_DEVICE_RESET:
+  case E_NOINTERFACE:
+    throw DuplicationUnavailable{};
+  default:
+    throw std::runtime_error("Desktop capture failed (DXGI " +
+                             std::to_string(static_cast<ULONG>(hr)) + ")");
+  }
 }
 
 template <typename Duplicate, typename Fallback>
 Pixels Capture(Duplicate duplicate, Fallback fallback) {
   try {
     return duplicate();
-  } catch (const DxgiError &e) {
-    switch (e.code) {
-    case DXGI_ERROR_UNSUPPORTED:
-    case DXGI_ERROR_NOT_FOUND: // Some virtual displays have no DXGI output.
-    case DXGI_ERROR_NOT_CURRENTLY_AVAILABLE:
-    case DXGI_ERROR_WAIT_TIMEOUT:
-    case DXGI_ERROR_ACCESS_LOST:
-    case DXGI_ERROR_DEVICE_REMOVED:
-    case DXGI_ERROR_DEVICE_RESET:
-    case E_NOINTERFACE:
-      return fallback();
-    default:
-      // In particular, do not retry on access denial or a locked session.
-      throw;
-    }
+  } catch (const DuplicationUnavailable &) {
+    return fallback();
   }
 }
 

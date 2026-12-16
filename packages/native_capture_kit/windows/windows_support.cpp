@@ -126,7 +126,7 @@ static Pixels CaptureDxgi(HMONITOR monitor) {
       return rotated;
     }
   }
-  throw snapshot::DxgiError(DXGI_ERROR_NOT_FOUND);
+  throw snapshot::DuplicationUnavailable{};
 }
 Pixels CaptureMonitor(HMONITOR monitor, const RECT &bounds) {
   return snapshot::Capture([&] { return CaptureDxgi(monitor); },

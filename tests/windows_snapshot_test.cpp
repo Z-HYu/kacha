@@ -30,27 +30,37 @@ int main() {
     return snapshot::ReadRegion(source, RECT{-3, -2, 0, 0}, SRCCOPY);
   };
   auto capture = [&](HRESULT hr) {
-    return snapshot::Capture([&] {
+    return snapshot::Capture([hr] {
       snapshot::CheckDxgi(hr);
       return Pixels{1, 1, {10, 20, 30, 255}};
     }, fallback);
   };
-  assert(capture(S_OK).width == 1 && retries == 0);
+  auto direct = capture(S_OK);
+  assert(direct.width == 1 && retries == 0);
   static_assert(static_cast<ULONG>(DXGI_ERROR_UNSUPPORTED) == 2289696772UL);
   auto p = capture(DXGI_ERROR_UNSUPPORTED);
   assert(retries == 1 && p.width == 3 && p.height == 2 && p.bgra.size() == 24);
   assert(p.bgra[0] == 2 && p.bgra[1] == 1 && p.bgra[2] == 255);
   assert(p.bgra[20] == 255 && p.bgra[21] == 4 && p.bgra[22] == 3);
-  assert(capture(DXGI_ERROR_WAIT_TIMEOUT).width == 3 && retries == 2);
+  auto timed_out = capture(DXGI_ERROR_WAIT_TIMEOUT);
+  assert(timed_out.width == 3 && retries == 2);
   const HRESULT denied[] = {E_ACCESSDENIED, DXGI_ERROR_SESSION_DISCONNECTED,
                             E_FAIL};
-  for (HRESULT hr : denied) {
+  auto error_message = [&](HRESULT hr) -> std::string {
     try {
       capture(hr);
-      assert(false);
-    } catch (const snapshot::DxgiError &error) {
-      assert(error.code == hr && retries == 2);
+      return {};
+    } catch (const std::runtime_error &error) {
+      return error.what();
     }
+  };
+  for (HRESULT hr : denied) {
+    const auto message = error_message(hr);
+    const auto code = std::to_string(static_cast<ULONG>(hr));
+    std::cout << "Expected DXGI " << code << ", received " << message
+              << ", total fallback calls " << retries << std::endl;
+    assert(message.find(code) != std::string::npos);
+    assert(retries == 2);
   }
   SelectObject(source, old);
   DeleteObject(bitmap);
