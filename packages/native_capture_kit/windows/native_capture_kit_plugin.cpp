@@ -143,8 +143,9 @@ struct NativeCaptureKitPlugin::Impl {
       }
     }
     delegate = r->RegisterTopLevelWindowProcDelegate(
-        [this](HWND, UINT msg, WPARAM wp, LPARAM lp) -> std::optional<LRESULT> {
-          return Message(msg, wp, lp);
+        [this](HWND window, UINT msg, WPARAM wp,
+               LPARAM lp) -> std::optional<LRESULT> {
+          return Message(window, msg, wp, lp);
         });
     tray.cbSize = sizeof(tray);
     tray.hWnd = hwnd;
@@ -321,7 +322,7 @@ struct NativeCaptureKitPlugin::Impl {
     preferences.Insert(L"shortcut",
                        JsonValue::CreateStringValue(winrt::to_hstring(name)));
   }
-  std::optional<LRESULT> Message(UINT msg, WPARAM wp, LPARAM lp) {
+  std::optional<LRESULT> Message(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_TIMER && wp == kScrollTimer) {
       ScrollTick();
       return 0;
@@ -342,10 +343,12 @@ struct NativeCaptureKitPlugin::Impl {
     }
     if (msg == WM_CLOSE) {
       if (!session.empty()) {
+        restore = false;
         Cleanup();
         events.OnCaptureInterrupted("截图已取消", Success, Ignore);
       }
-      ShowWindow(hwnd, SW_HIDE);
+      // Hide the actual window that received Close, including its title bar.
+      ShowWindow(window, SW_HIDE);
       return 0;
     }
     if (msg == WM_DISPLAYCHANGE && live) {
@@ -388,7 +391,7 @@ struct NativeCaptureKitPlugin::Impl {
       if (choice == 1 && session.empty() && !live)
         events.OnGlobalHotkeyTriggered(Success, Ignore);
       if (choice == 2) {
-        ShowWindow(hwnd, SW_SHOW);
+        ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
         SetForegroundWindow(hwnd);
       }
       if (choice == 3)
