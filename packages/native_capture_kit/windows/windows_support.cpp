@@ -371,13 +371,14 @@ HICON LoadTrayIcon(HWND hwnd) {
     return CopyIcon(icon);
   wchar_t path[MAX_PATH];
   if (GetModuleFileNameW(nullptr, path, MAX_PATH)) {
-    HICON large = nullptr, small = nullptr;
-    if (ExtractIconExW(path, 0, &large, &small, 1) > 0) {
-      HICON copy = small ? CopyIcon(small) : (large ? CopyIcon(large) : nullptr);
-      if (large)
-        DestroyIcon(large);
-      if (small)
-        DestroyIcon(small);
+    HICON large_icon = nullptr, small_icon = nullptr;
+    if (ExtractIconExW(path, 0, &large_icon, &small_icon, 1) > 0) {
+      HICON copy = small_icon ? CopyIcon(small_icon)
+                              : (large_icon ? CopyIcon(large_icon) : nullptr);
+      if (large_icon)
+        DestroyIcon(large_icon);
+      if (small_icon)
+        DestroyIcon(small_icon);
       if (copy)
         return copy;
     }
