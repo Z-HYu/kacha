@@ -1,6 +1,7 @@
 #include "native_capture_kit_plugin.h"
 #include "windows_live.h"
 #include "windows_support.h"
+#include "../shared/ocr_text.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -112,6 +113,7 @@ struct NativeCaptureKitPlugin::Impl {
   int delegate = -1;
   ULONG_PTR gdiplus = 0;
   NOTIFYICONDATAW tray{};
+  bool tray_icon_owned = false;
   std::string shortcut = "";
   int hotkey_id = 0;
   std::shared_ptr<WindowsLive> live;
@@ -152,7 +154,8 @@ struct NativeCaptureKitPlugin::Impl {
     tray.uID = 1;
     tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     tray.uCallbackMessage = kTray;
-    tray.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    tray.hIcon = LoadTrayIcon(hwnd);
+    tray_icon_owned = tray.hIcon != nullptr;
     wcscpy_s(tray.szTip, L"Kacha · 咔嚓");
     Shell_NotifyIconW(NIM_ADD, &tray);
     try {
@@ -164,6 +167,51 @@ struct NativeCaptureKitPlugin::Impl {
       } catch (...) {
       }
     }
+  }
+  void RemoveTrayIcon() {
+    if (tray.hWnd) {
+      Shell_NotifyIconW(NIM_DELETE, &tray);
+      tray.hWnd = nullptr;
+    }
+    if (tray_icon_owned && tray.hIcon) {
+      DestroyIcon(tray.hIcon);
+      tray_icon_owned = false;
+    }
+    tray.hIcon = nullptr;
+  }
+  void HideMainWindow() {
+    ShowWindow(hwnd, SW_HIDE);
+    LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
+    if (style & WS_VISIBLE)
+      SetWindowLongPtr(hwnd, GWL_STYLE, style & ~WS_VISIBLE);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                     SWP_HIDEWINDOW);
+  }
+  void ShowMainWindow() {
+    SetWindowDisplayAffinity(hwnd, WDA_NONE);
+    ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(hwnd);
+  }
+  void RequestQuit() {
+    *alive = false;
+    KillTimer(hwnd, kScrollTimer);
+    KillTimer(hwnd, kTimer);
+    RemoveTrayIcon();
+    HideMainWindow();
+    for (auto w : live_windows)
+      if (IsWindow(w))
+        ShowWindow(w, SW_HIDE);
+    for (auto pin : pins)
+      if (IsWindow(pin))
+        ShowWindow(pin, SW_HIDE);
+    if (live) {
+      try {
+        live->Finish(true);
+      } catch (...) {
+      }
+    }
+    PostQuitMessage(0);
   }
   ~Impl() {
     KillTimer(hwnd, kScrollTimer);
@@ -186,7 +234,7 @@ struct NativeCaptureKitPlugin::Impl {
         DestroyWindow(pin);
     if (hotkey_id)
       UnregisterHotKey(hwnd, hotkey_id);
-    Shell_NotifyIconW(NIM_DELETE, &tray);
+    RemoveTrayIcon();
     registrar->UnregisterTopLevelWindowProcDelegate(delegate);
     Gdiplus::GdiplusShutdown(gdiplus);
   }
@@ -395,7 +443,7 @@ struct NativeCaptureKitPlugin::Impl {
         SetForegroundWindow(hwnd);
       }
       if (choice == 3)
-        PostQuitMessage(0);
+        RequestQuit();
       return 0;
     }
     return std::nullopt;
@@ -414,11 +462,18 @@ struct NativeCaptureKitPlugin::Impl {
     DWORD pid = 0;
     GetWindowThreadProcessId(front, &pid);
     RECT current_bounds{};
-    if (!IsWindow(scroll_target) ||
+    HWND hit = RootWindowAtPoint(scroll_point, GetCurrentProcessId());
+    if (!IsWindow(scroll_root) ||
         !GetWindowRect(scroll_root, &current_bounds) ||
         !EqualRect(&current_bounds, &scroll_bounds) ||
-        (front != scroll_root && pid != GetCurrentProcessId()) ||
-        GetAncestor(WindowFromPoint(scroll_point), GA_ROOT) != scroll_root) {
+        (hit && hit != scroll_root)) {
+      stop(L"目标窗口已改变，停止自动滚动");
+      return;
+    }
+    if (pid == GetCurrentProcessId()) {
+      SetForegroundWindow(scroll_root);
+    } else if (front != scroll_root &&
+               GetAncestor(front, GA_ROOT) != scroll_root) {
       stop(L"目标窗口已改变，停止自动滚动");
       return;
     }
@@ -454,9 +509,13 @@ struct NativeCaptureKitPlugin::Impl {
     scroll_before = scroll_height;
     scroll_sent = now;
     scroll_waiting = true;
-    // Target only the window selected at capture time; never move the pointer
-    // or send input into whatever application happens to become foreground.
-    if (!PostMessage(scroll_target, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA),
+    // Chrome ignores posted WM_MOUSEWHEEL, so deliver a real wheel event at
+    // the selected point, then restore the cursor. Fall back to posting the
+    // message to the original target if SendInput is blocked.
+    SetForegroundWindow(scroll_root);
+    if (!SendScrollWheel(scroll_point, -WHEEL_DELTA) &&
+        !PostMessage(scroll_target ? scroll_target : scroll_root, WM_MOUSEWHEEL,
+                     MAKEWPARAM(0, -WHEEL_DELTA),
                      MAKELPARAM(scroll_point.x, scroll_point.y)))
       stop(L"目标应用拒绝滚动，已停止");
   }
@@ -690,16 +749,25 @@ struct NativeCaptureKitPlugin::Impl {
       DestroyWindow(w);
     backgrounds.clear();
     if (overlay) {
-      SetWindowLongPtr(hwnd, GWL_STYLE, old_style);
+      // Restoring old_style can reintroduce WS_VISIBLE and flash the workspace
+      // over the capture region. Keep the frame hidden unless we are returning
+      // to the editor/workspace.
+      LONG_PTR style = restore ? old_style : (old_style & ~WS_VISIBLE);
+      SetWindowLongPtr(hwnd, GWL_STYLE, style);
       SetWindowLongPtr(hwnd, GWL_EXSTYLE, old_ex);
       SetWindowPos(hwnd, HWND_NOTOPMOST, old_rect.left, old_rect.top,
                    old_rect.right - old_rect.left,
-                   old_rect.bottom - old_rect.top, SWP_FRAMECHANGED);
+                   old_rect.bottom - old_rect.top,
+                   SWP_FRAMECHANGED | SWP_NOACTIVATE |
+                       (restore ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
       if (restore) {
         ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
         SetForegroundWindow(hwnd);
-      } else if (IsWindow(previous))
-        SetForegroundWindow(previous);
+      } else {
+        HideMainWindow();
+        if (IsWindow(previous))
+          SetForegroundWindow(previous);
+      }
     }
     for (const auto &pair : frames) {
       auto &f = *pair.second;
@@ -1101,7 +1169,15 @@ void NativeCaptureKitPlugin::RecognizeTextFromFile(
           bitmap.PixelHeight() >
               static_cast<int>(Media::Ocr::OcrEngine::MaxImageDimension()))
         throw std::runtime_error("图片超出系统 OCR 尺寸限制，请缩小选区。");
-      auto text = winrt::to_string(engine.RecognizeAsync(bitmap).get().Text());
+      auto recognized = engine.RecognizeAsync(bitmap).get();
+      std::vector<std::vector<std::string>> lines;
+      for (const auto &line : recognized.Lines()) {
+        std::vector<std::string> words;
+        for (const auto &word : line.Words())
+          words.push_back(winrt::to_string(word.Text()));
+        lines.push_back(std::move(words));
+      }
+      auto text = JoinOcrLines(lines);
       if (*alive)
         i->Dispatch([result, text] { result(text); });
     } catch (const winrt::hresult_error &e) {
@@ -1321,6 +1397,7 @@ void NativeCaptureKitPlugin::StartLiveCapture(
     const kacha::LiveCaptureConfig &config,
     std::function<void(std::optional<kacha::FlutterError>)> result) {
   auto &i = *impl_;
+  bool cleaned = false;
   try {
     if (i.live)
       throw std::runtime_error("已有录制进行中。");
@@ -1369,6 +1446,7 @@ void NativeCaptureKitPlugin::StartLiveCapture(
           impl->scroll_changed = std::chrono::steady_clock::now();
         impl->scroll_height = h;
         impl->scroll_mismatch = message.find("未找到") != std::string::npos;
+        impl->HideMainWindow();
         SetWindowTextW(
             impl->live_label,
             Wide(message + " · " + std::to_string(h) + " px").c_str());
@@ -1387,14 +1465,23 @@ void NativeCaptureKitPlugin::StartLiveCapture(
     };
     i.restore = false;
     i.Cleanup();
+    cleaned = true;
+    i.HideMainWindow();
+    SetWindowDisplayAffinity(i.hwnd, WDA_EXCLUDEFROMCAPTURE);
+    DwmFlush();
     if (config.mode() == "scroll") {
       i.scroll_point = {(global.left + global.right) / 2,
                         (global.top + global.bottom) / 2};
+      i.scroll_root =
+          RootWindowAtPoint(i.scroll_point, GetCurrentProcessId());
       i.scroll_target = WindowFromPoint(i.scroll_point);
-      i.scroll_root = GetAncestor(i.scroll_target, GA_ROOT);
+      if (!i.scroll_target ||
+          GetAncestor(i.scroll_target, GA_ROOT) != i.scroll_root)
+        i.scroll_target = i.scroll_root;
       DWORD pid = 0;
-      GetWindowThreadProcessId(i.scroll_root, &pid);
-      if (!i.scroll_target || pid == GetCurrentProcessId())
+      if (i.scroll_root)
+        GetWindowThreadProcessId(i.scroll_root, &pid);
+      if (!i.scroll_root || pid == GetCurrentProcessId())
         throw std::runtime_error("请在可滚动窗口内选择区域。");
       if (!GetWindowRect(i.scroll_root, &i.scroll_bounds))
         throw std::runtime_error("无法读取滚动窗口位置。");
@@ -1406,6 +1493,7 @@ void NativeCaptureKitPlugin::StartLiveCapture(
     i.live->Start(monitor, crop, config.mode(), static_cast<int>(config.fps()),
                   config.system_audio(), config.microphone());
     i.LiveControls(global);
+    i.HideMainWindow();
     if (config.mode() == "scroll")
       SetTimer(i.hwnd, kScrollTimer, 150, nullptr);
     i.events.OnLiveCaptureProgress(config.mode(), 0, 0, "采集已开始", Success,
@@ -1414,12 +1502,16 @@ void NativeCaptureKitPlugin::StartLiveCapture(
   } catch (const winrt::hresult_error &e) {
     i.live.reset();
     i.CloseLiveControls();
+    if (cleaned)
+      i.ShowMainWindow();
     result(Error(e));
     i.events.OnCaptureInterrupted(winrt::to_string(e.message()), Success,
                                   Ignore);
   } catch (const std::exception &e) {
     i.live.reset();
     i.CloseLiveControls();
+    if (cleaned)
+      i.ShowMainWindow();
     result(Error(e));
     i.events.OnCaptureInterrupted(e.what(), Success, Ignore);
   }
@@ -1449,6 +1541,7 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
           i->live.reset();
           i->finishing_live = false;
           i->CloseLiveControls();
+          i->ShowMainWindow();
           try {
             std::wstring final_path = path;
             if (!cancel && mode != "scroll") {
@@ -1481,6 +1574,7 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
           i->live.reset();
           i->finishing_live = false;
           i->CloseLiveControls();
+          i->ShowMainWindow();
           i->events.OnCaptureInterrupted("系统已中断录制。", Success, Ignore);
           result(error);
         });
@@ -1493,6 +1587,7 @@ void NativeCaptureKitPlugin::FinishLiveCapture(
           i->live.reset();
           i->finishing_live = false;
           i->CloseLiveControls();
+          i->ShowMainWindow();
           i->events.OnCaptureInterrupted("录制保存失败。", Success, Ignore);
           result(error);
         });

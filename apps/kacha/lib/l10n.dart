@@ -16,6 +16,8 @@ Locale resolveAppLocale(Locale? locale, Iterable<Locale> supported) {
   return const Locale('en');
 }
 
+bool get _macUi => defaultTargetPlatform == TargetPlatform.macOS;
+
 class AppStrings {
   const AppStrings._(this.isZh);
   final bool isZh;
@@ -133,14 +135,20 @@ class AppStrings {
       isZh ? const ['细', '中', '粗'] : const ['Fine', 'Medium', 'Bold'];
   String get toolColor => isZh ? '标注颜色' : 'Color';
   String get deleteSelected => isZh ? '删除选中 Delete' : 'Delete Selected';
-  String get undo => isZh ? '撤销 ⌘Z' : 'Undo ⌘Z';
-  String get redo => isZh ? '重做 ⌘⇧Z' : 'Redo ⌘⇧Z';
+  String get undo => _macUi
+      ? (isZh ? '撤销 ⌘Z' : 'Undo ⌘Z')
+      : (isZh ? '撤销 Ctrl+Z' : 'Undo Ctrl+Z');
+  String get redo => _macUi
+      ? (isZh ? '重做 ⌘⇧Z' : 'Redo ⌘⇧Z')
+      : (isZh ? '重做 Ctrl+Shift+Z' : 'Redo Ctrl+Shift+Z');
   String get clearAnnotations => isZh ? '清除标注' : 'Clear Annotations';
   String get reselect => isZh ? '重新框选' : 'Reselect';
   String get actionOcr => isZh ? '提取文字' : 'Extract Text';
   String get actionAskAi => isZh ? '询问 AI' : 'Ask AI';
   String get actionPin => isZh ? '贴图' : 'Pin';
-  String get actionSavePng => isZh ? '保存 PNG ⌘S' : 'Save PNG ⌘S';
+  String get actionSavePng => _macUi
+      ? (isZh ? '保存 PNG ⌘S' : 'Save PNG ⌘S')
+      : (isZh ? '保存 PNG Ctrl+S' : 'Save PNG Ctrl+S');
   String get cancelEsc => isZh ? '取消 Esc' : 'Cancel Esc';
   String get primaryPin => isZh ? '置顶' : 'Pin';
   String get primarySave => isZh ? '保存' : 'Save';
@@ -207,18 +215,30 @@ class AppStrings {
       : (isZh ? '当前实际生效：$actual' : 'Active shortcut: $actual');
 
   String get autoSaveTitle => isZh ? '自动保存到文件夹' : 'Auto-Save to Folder';
-  String get autoSaveHintShort => isZh
-      ? '复制截图或录屏完成后自动归档；按 ⌘S 仍可单独另存'
-      : 'Archive copies & recordings automatically; ⌘S still opens Save As';
+  String get autoSaveHintShort => _macUi
+      ? (isZh
+            ? '复制截图或录屏完成后自动归档；按 ⌘S 仍可单独另存'
+            : 'Archive copies & recordings automatically; ⌘S still opens Save As')
+      : (isZh
+            ? '复制截图或录屏完成后自动归档；按 Ctrl+S 仍可单独另存'
+            : 'Archive copies & recordings automatically; Ctrl+S still opens Save As');
   String get autoSaveUnset =>
       isZh ? '尚未选择自动保存目录' : 'No auto-save folder selected';
   String get chooseFolderShort => isZh ? '选择文件夹' : 'Choose…';
   String get changeFolder => isZh ? '更改…' : 'Change…';
   String autoSaveSubtitle(String path) => path.isEmpty
-      ? (isZh
-            ? '尚未选择文件夹；按 ⌘S 仍可单独另存为'
-            : 'No folder chosen yet; ⌘S still opens Save As')
-      : (isZh ? '$path（按 ⌘S 仍可单独另存为）' : '$path (⌘S still opens Save As)');
+      ? (_macUi
+            ? (isZh
+                  ? '尚未选择文件夹；按 ⌘S 仍可单独另存为'
+                  : 'No folder chosen yet; ⌘S still opens Save As')
+            : (isZh
+                  ? '尚未选择文件夹；按 Ctrl+S 仍可单独另存为'
+                  : 'No folder chosen yet; Ctrl+S still opens Save As'))
+      : (_macUi
+            ? (isZh ? '$path（按 ⌘S 仍可单独另存为）' : '$path (⌘S still opens Save As)')
+            : (isZh
+                  ? '$path（按 Ctrl+S 仍可单独另存为）'
+                  : '$path (Ctrl+S still opens Save As)'));
   String get chooseAutoSaveFolder =>
       isZh ? '选择自动保存文件夹' : 'Choose Auto-Save Folder';
   String get launchAtLoginTitle =>
@@ -227,7 +247,9 @@ class AppStrings {
       ? (isZh
             ? '请在系统设置的登录项中批准'
             : 'Approve Kacha in System Settings → Login Items')
-      : (isZh ? '启动后静默驻留菜单栏' : 'Starts quietly in the menu bar');
+      : (_macUi
+            ? (isZh ? '启动后静默驻留菜单栏' : 'Starts quietly in the menu bar')
+            : (isZh ? '启动后静默驻留系统托盘' : 'Starts quietly in the system tray'));
 
   String get sectionAiTitle =>
       isZh ? 'AI · 自带密钥（可选）' : 'AI · Bring Your Own Key (Optional)';

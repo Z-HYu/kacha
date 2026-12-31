@@ -1,13 +1,16 @@
 #include "windows_support.h"
 #include "windows_snapshot.h"
+#include "../shared/windows_clipboard.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <d3d11.h>
+#include <dwmapi.h>
 #include <dxgi1_2.h>
 #include <fstream>
 #include <gdiplus.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
@@ -280,38 +283,163 @@ void SavePng(const Pixels &p, const std::wstring &path) {
   if (bitmap.Save(path.c_str(), &encoder) != Gdiplus::Ok)
     throw std::runtime_error("PNG write failed");
 }
-void CopyImage(const Pixels &p, HWND owner) {
-  const size_t size = sizeof(BITMAPV5HEADER) + p.bgra.size();
+std::vector<uint8_t> EncodePngBytes(const Pixels &p) {
+  ComPtr<IStream> stream;
+  Check(CreateStreamOnHGlobal(nullptr, TRUE, &stream));
+  Gdiplus::Bitmap bitmap(p.width, p.height, p.width * 4, PixelFormat32bppARGB,
+                         const_cast<uint8_t *>(p.bgra.data()));
+  auto encoder = PngEncoder();
+  if (bitmap.Save(stream.Get(), &encoder) != Gdiplus::Ok)
+    throw std::runtime_error("PNG encode failed");
+  HGLOBAL memory = nullptr;
+  Check(GetHGlobalFromStream(stream.Get(), &memory));
+  const SIZE_T size = GlobalSize(memory);
+  auto *ptr = static_cast<uint8_t *>(GlobalLock(memory));
+  if (!ptr)
+    throw std::runtime_error("PNG encode failed");
+  std::vector<uint8_t> bytes(ptr, ptr + size);
+  GlobalUnlock(memory);
+  return bytes;
+}
+static HGLOBAL CopyBytes(const void *data, size_t size) {
   HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size);
   if (!memory)
     throw std::bad_alloc();
-  auto *ptr = static_cast<uint8_t *>(GlobalLock(memory));
-  BITMAPV5HEADER header{};
-  header.bV5Size = sizeof(header);
-  header.bV5Width = p.width;
-  header.bV5Height = -p.height;
-  header.bV5Planes = 1;
-  header.bV5BitCount = 32;
-  header.bV5Compression = BI_BITFIELDS;
-  header.bV5RedMask = 0x00FF0000;
-  header.bV5GreenMask = 0x0000FF00;
-  header.bV5BlueMask = 0x000000FF;
-  header.bV5AlphaMask = 0xFF000000;
-  header.bV5CSType = LCS_sRGB;
-  memcpy(ptr, &header, sizeof(header));
-  memcpy(ptr + sizeof(header), p.bgra.data(), p.bgra.size());
-  GlobalUnlock(memory);
-  if (!OpenClipboard(owner)) {
+  auto *ptr = GlobalLock(memory);
+  if (!ptr) {
     GlobalFree(memory);
+    throw std::bad_alloc();
+  }
+  memcpy(ptr, data, size);
+  GlobalUnlock(memory);
+  return memory;
+}
+static bool PlaceClipboard(UINT format, HGLOBAL memory) {
+  if (SetClipboardData(format, memory))
+    return true;
+  GlobalFree(memory);
+  return false;
+}
+void CopyImage(const Pixels &p, HWND owner) {
+  // Paint and many Win32 apps reject a lone top-down CF_DIBV5. Publish a
+  // bottom-up BI_RGB CF_DIB first, then DIBV5 and PNG for modern consumers.
+  auto dib = PackClipboardDib(p);
+  auto dibv5 = PackClipboardDibV5(p);
+  std::vector<uint8_t> png;
+  try {
+    png = EncodePngBytes(p);
+  } catch (...) {
+  }
+  HGLOBAL dib_mem = CopyBytes(dib.data(), dib.size());
+  HGLOBAL dibv5_mem = CopyBytes(dibv5.data(), dibv5.size());
+  HGLOBAL png_mem = png.empty() ? nullptr : CopyBytes(png.data(), png.size());
+  bool opened = false;
+  for (int attempt = 0; attempt < 12 && !opened; ++attempt) {
+    opened = OpenClipboard(owner) != FALSE;
+    if (!opened)
+      Sleep(10);
+  }
+  if (!opened) {
+    GlobalFree(dib_mem);
+    GlobalFree(dibv5_mem);
+    if (png_mem)
+      GlobalFree(png_mem);
     throw std::runtime_error("Clipboard is busy");
   }
   EmptyClipboard();
-  if (!SetClipboardData(CF_DIBV5, memory)) {
-    GlobalFree(memory);
-    CloseClipboard();
-    throw std::runtime_error("Clipboard write failed");
-  }
+  const bool dib_ok = PlaceClipboard(CF_DIB, dib_mem);
+  const bool dibv5_ok = PlaceClipboard(CF_DIBV5, dibv5_mem);
+  UINT png_format = RegisterClipboardFormatW(L"PNG");
+  bool png_ok = true;
+  if (png_mem)
+    png_ok = PlaceClipboard(png_format, png_mem);
   CloseClipboard();
+  if (!dib_ok && !dibv5_ok && !png_ok)
+    throw std::runtime_error("Clipboard write failed");
+  if (!dib_ok)
+    throw std::runtime_error("Clipboard write failed");
+}
+HICON LoadTrayIcon(HWND hwnd) {
+  const UINT dpi = hwnd ? GetDpiForWindow(hwnd) : 96;
+  const int cx = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+  const int cy = GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+  HMODULE exe = GetModuleHandleW(nullptr);
+  // Runner.rc stores the application icon as resource 101 (IDI_APP_ICON).
+  if (HICON icon = static_cast<HICON>(LoadImageW(
+          exe, MAKEINTRESOURCEW(101), IMAGE_ICON, cx, cy,
+          LR_DEFAULTCOLOR | LR_SHARED)))
+    return CopyIcon(icon);
+  wchar_t path[MAX_PATH];
+  if (GetModuleFileNameW(nullptr, path, MAX_PATH)) {
+    HICON large = nullptr, small = nullptr;
+    if (ExtractIconExW(path, 0, &large, &small, 1) > 0) {
+      HICON copy = small ? CopyIcon(small) : (large ? CopyIcon(large) : nullptr);
+      if (large)
+        DestroyIcon(large);
+      if (small)
+        DestroyIcon(small);
+      if (copy)
+        return copy;
+    }
+  }
+  if (hwnd) {
+    if (HICON icon = reinterpret_cast<HICON>(SendMessageW(hwnd, WM_GETICON,
+                                                          ICON_SMALL, 0)))
+      return CopyIcon(icon);
+    if (HICON icon =
+            reinterpret_cast<HICON>(GetClassLongPtrW(hwnd, GCLP_HICONSM)))
+      return CopyIcon(icon);
+    if (HICON icon = reinterpret_cast<HICON>(GetClassLongPtrW(hwnd, GCLP_HICON)))
+      return CopyIcon(icon);
+  }
+  return nullptr;
+}
+HWND RootWindowAtPoint(POINT point, DWORD skip_pid) {
+  struct State {
+    POINT point;
+    DWORD skip_pid;
+    HWND found;
+  } state{point, skip_pid, nullptr};
+  EnumWindows(
+      [](HWND window, LPARAM lp) -> BOOL {
+        auto &s = *reinterpret_cast<State *>(lp);
+        if (!IsWindowVisible(window) || IsIconic(window))
+          return TRUE;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(window, &pid);
+        if (pid == s.skip_pid)
+          return TRUE;
+        DWORD cloaked = 0;
+        DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+        if (cloaked)
+          return TRUE;
+        const LONG_PTR ex = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        if (ex & WS_EX_TOOLWINDOW)
+          return TRUE;
+        RECT bounds{};
+        if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                         &bounds, sizeof(bounds))))
+          GetWindowRect(window, &bounds);
+        if (PtInRect(&bounds, s.point)) {
+          s.found = window;
+          return FALSE;
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&state));
+  return state.found;
+}
+bool SendScrollWheel(POINT screen_point, int delta) {
+  POINT previous{};
+  GetCursorPos(&previous);
+  SetCursorPos(screen_point.x, screen_point.y);
+  INPUT input{};
+  input.type = INPUT_MOUSE;
+  input.mi.dwFlags = MOUSEEVENTF_WHEEL;
+  input.mi.mouseData = static_cast<DWORD>(delta);
+  const UINT sent = SendInput(1, &input, sizeof(INPUT));
+  SetCursorPos(previous.x, previous.y);
+  return sent == 1;
 }
 std::wstring TempFile(const std::wstring &ext) {
   wchar_t folder[MAX_PATH];

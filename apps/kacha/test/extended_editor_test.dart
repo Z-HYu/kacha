@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kacha/capture_editor.dart';
+import 'package:kacha/l10n.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
 
 void main() {
@@ -80,15 +81,15 @@ void main() {
       await tester.dragFrom(const Offset(150, 150), const Offset(80, 50));
       await tester.pumpAndSettle();
       expect(tester.widget<Texture>(find.byType(Texture)).textureId, 99);
-      await tester.tap(find.byTooltip('保存 PNG ⌘S'));
+      await tester.tap(find.byTooltip(AppStrings.zh.actionSavePng));
       await tester.pumpAndSettle();
       expect(exports.single.redactions!.single.kind, 'mosaic');
       expect(exports.single.redactions!.single.x, 150);
       expect(exports.single.redactions!.single.width, 80);
-      await tester.tap(find.byTooltip('撤销 ⌘Z'));
+      await tester.tap(find.byTooltip(AppStrings.zh.undo));
       await tester.pumpAndSettle();
       expect(tester.widget<Texture>(find.byType(Texture)).textureId, 1);
-      await tester.tap(find.byTooltip('保存 PNG ⌘S'));
+      await tester.tap(find.byTooltip(AppStrings.zh.actionSavePng));
       await tester.pumpAndSettle();
       expect(exports.last.redactions, isEmpty);
       expect(tester.takeException(), isNull);
@@ -108,7 +109,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.dragFrom(const Offset(530, 440), const Offset(50, 20));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('保存 PNG ⌘S'));
+      await tester.tap(find.byTooltip(AppStrings.zh.actionSavePng));
       await tester.pumpAndSettle();
       expect(exported!.cropRectLogical, [130, 140, 450, 320]);
       expect(exported!.devicePixelRatio, 2);
@@ -165,7 +166,7 @@ void main() {
         },
       );
       expect(find.byTooltip('文字标注'), findsNothing);
-      expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
+      expect(find.byTooltip(AppStrings.zh.actionSavePng), findsNothing);
       await tester.tap(find.text('开始自动长截图'));
       await tester.pumpAndSettle();
       expect(find.text('允许自动滚动'), findsOneWidget);
@@ -206,7 +207,7 @@ void main() {
       // Clicking outside commits the inline text into annotation history.
       await tester.tapAt(const Offset(350, 350));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('撤销 ⌘Z'), findsOneWidget);
+      expect(find.byTooltip(AppStrings.zh.undo), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -252,7 +253,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('画笔'), findsOneWidget);
       expect(find.byTooltip('文字标注'), findsOneWidget);
-      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
+      expect(find.byTooltip(AppStrings.zh.actionSavePng), findsOneWidget);
       expect(find.text('复制'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

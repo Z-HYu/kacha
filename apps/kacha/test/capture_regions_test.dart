@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kacha/capture_editor.dart';
 import 'package:kacha/capture_regions.dart';
+import 'package:kacha/l10n.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
 
 CaptureRegion region(double x, double y, double w, double h, String kind) =>
@@ -147,7 +148,7 @@ void main() {
       // Editing tools must remain hidden before selection.
       expect(find.byTooltip('方框'), findsNothing);
       expect(find.byTooltip('画笔'), findsNothing);
-      expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
+      expect(find.byTooltip(AppStrings.zh.actionSavePng), findsNothing);
       await tester.tap(find.text('长截图'));
       await tester.pumpAndSettle();
       expect(exports, isEmpty);
@@ -163,7 +164,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('方框'), findsOneWidget);
       expect(find.byTooltip('画笔'), findsOneWidget);
-      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
+      expect(find.byTooltip(AppStrings.zh.actionSavePng), findsOneWidget);
       expect(exports, isEmpty);
     },
   );
@@ -179,10 +180,10 @@ void main() {
       );
       await hover(tester);
       expect(find.textContaining('点击确认'), findsNothing);
-      expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
+      expect(find.byTooltip(AppStrings.zh.actionSavePng), findsNothing);
       await tester.tapAt(const Offset(300, 220));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
+      expect(find.byTooltip(AppStrings.zh.actionSavePng), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(exports.single.cropRectLogical, [240, 190, 180, 80]);
@@ -221,7 +222,7 @@ void main() {
     expect(exports.single.cropRectLogical, [100, 100, 300, 200]);
     await tester.tap(find.byTooltip('重新框选'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('保存 PNG ⌘S'), findsNothing);
+    expect(find.byTooltip(AppStrings.zh.actionSavePng), findsNothing);
     expect(find.text('区域截图'), findsOneWidget);
   });
   testWidgets(

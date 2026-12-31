@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kacha/capture_editor.dart';
+import 'package:kacha/l10n.dart';
 import 'package:native_capture_kit/native_capture_kit.dart';
 
 void main() {
@@ -70,10 +71,10 @@ void main() {
       await tester.dragFrom(const Offset(100, 100), const Offset(300, 200));
       await tester.pumpAndSettle();
       expect(locked, [true]);
-      await tester.tap(find.byTooltip('保存 PNG ⌘S'));
+      await tester.tap(find.byTooltip(AppStrings.zh.actionSavePng));
       await tester.pumpAndSettle();
       expect(completed, false);
-      expect(find.byTooltip('保存 PNG ⌘S'), findsOneWidget);
+      expect(find.byTooltip(AppStrings.zh.actionSavePng), findsOneWidget);
       expect(requests.single.annotationOverlayPng, isNull);
       expect(requests.single.devicePixelRatio, 2);
       expect(requests.single.displayId, 'screen');
