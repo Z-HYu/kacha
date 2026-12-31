@@ -25,6 +25,8 @@ void CopyImage(const Pixels &image, HWND owner);
 HICON LoadTrayIcon(HWND hwnd);
 HWND RootWindowAtPoint(POINT point, DWORD skip_pid);
 bool SendScrollWheel(POINT screen_point, int delta);
+void ParkScrollCursor(POINT screen_point, POINT *previous);
+void RestoreScrollCursor(POINT previous);
 std::wstring TempFile(const std::wstring &extension);
 std::wstring SaveDialog(HWND owner, const std::wstring &extension);
 std::wstring FolderDialog(HWND owner);

@@ -430,17 +430,24 @@ HWND RootWindowAtPoint(POINT point, DWORD skip_pid) {
       reinterpret_cast<LPARAM>(&state));
   return state.found;
 }
+void ParkScrollCursor(POINT screen_point, POINT *previous) {
+  if (previous)
+    GetCursorPos(previous);
+  SetCursorPos(screen_point.x, screen_point.y);
+}
+void RestoreScrollCursor(POINT previous) {
+  SetCursorPos(previous.x, previous.y);
+}
 bool SendScrollWheel(POINT screen_point, int delta) {
-  POINT previous{};
-  GetCursorPos(&previous);
+  // Keep the pointer over the selected point. SendInput is processed
+  // asynchronously, so restoring the cursor immediately can deliver the wheel
+  // to whatever sits under the old pointer position.
   SetCursorPos(screen_point.x, screen_point.y);
   INPUT input{};
   input.type = INPUT_MOUSE;
   input.mi.dwFlags = MOUSEEVENTF_WHEEL;
   input.mi.mouseData = static_cast<DWORD>(delta);
-  const UINT sent = SendInput(1, &input, sizeof(INPUT));
-  SetCursorPos(previous.x, previous.y);
-  return sent == 1;
+  return SendInput(1, &input, sizeof(INPUT)) == 1;
 }
 std::wstring TempFile(const std::wstring &ext) {
   wchar_t folder[MAX_PATH];

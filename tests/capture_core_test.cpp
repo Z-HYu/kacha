@@ -1,5 +1,6 @@
 #include "../packages/native_capture_kit/shared/capture_core.h"
 #include "../packages/native_capture_kit/shared/ocr_text.h"
+#include "../packages/native_capture_kit/shared/scroll_pacer.h"
 #include "../packages/native_capture_kit/shared/windows_clipboard.h"
 #include <cassert>
 #include <cstring>
@@ -120,7 +121,83 @@ int main() {
   assert(v5.cs_type == 0x73524742);
   assert(dibv5[124] == 9 && dibv5[127] == 255);
 
+  // capture.html-style repeating numbered blocks, including a Chrome
+  // smooth-scroll blend that must not abort a later settled stitch.
+  Pixels page;
+  page.width = 855;
+  page.height = 116 * 12;
+  page.bgra.assign(static_cast<size_t>(page.width) * page.height * 4, 255);
+  for (int y = 0; y < page.height; ++y) {
+    const int block = y / 116, local = y % 116;
+    const uint8_t bg = (block % 3 == 2) ? 223 : 255;
+    for (int x = 0; x < page.width; ++x) {
+      auto i = (static_cast<size_t>(y) * page.width + x) * 4;
+      uint8_t v = bg;
+      if (local > 20 && local < 48 && x > 24 && x < 520)
+        v = ((x * 13 + y * 7 + block * 17) % 5) ? bg : 40;
+      if (local > 60 && local < 84 && x > 24 && x < 700)
+        v = ((x * 5 + y * 11 + block * 3) % 7) ? bg : 50;
+      if (local >= 114)
+        v = 180;
+      page.bgra[i] = page.bgra[i + 1] = page.bgra[i + 2] = v;
+      page.bgra[i + 3] = 255;
+    }
+  }
+  auto crop_page = [&](int top, int height) {
+    Pixels p;
+    p.width = page.width;
+    p.height = height;
+    p.bgra.assign(page.bgra.begin() + static_cast<size_t>(top) * page.width * 4,
+                  page.bgra.begin() +
+                      static_cast<size_t>(top + height) * page.width * 4);
+    return p;
+  };
+  auto start = crop_page(0, 570);
+  auto settled = crop_page(156, 570);
+  Pixels blended = start;
+  for (size_t i = 0; i < blended.bgra.size(); ++i)
+    blended.bgra[i] = static_cast<uint8_t>(
+        (start.bgra[i] * 5 + settled.bgra[i] * 5 + 5) / 10);
+  assert(!ScrollAccumulator::Offset(start, blended).has_value());
+  assert(ScrollAccumulator::Offset(start, settled) == 156);
+  ScrollAccumulator page_stitch;
+  page_stitch.Append(start);
+  assert(page_stitch.Append(blended) == -1);
+  assert(page_stitch.Image().height == 570);
+  assert(page_stitch.Append(settled) == 156);
+  int top = 156;
+  int expected_height = 726;
+  while (top + 116 + 570 <= page.height) {
+    top += 116;
+    assert(page_stitch.Append(crop_page(top, 570)) == 116);
+    expected_height += 116;
+  }
+  assert(page_stitch.Image().height == expected_height);
+
+  ScrollPacer pacer;
+  pacer.Begin(0);
+  pacer.Observe(570, false, 0.1);
+  assert(pacer.Next(0.2).kind == ScrollPacer::Kind::step);
+  pacer.Observe(570, true, 0.6); // smooth-scroll blend
+  assert(pacer.Next(0.7).kind == ScrollPacer::Kind::wait);
+  pacer.Observe(726, false, 1.0);
+  assert(pacer.Next(1.1).kind == ScrollPacer::Kind::wait);
+  assert(pacer.Next(1.5).kind == ScrollPacer::Kind::step);
+  pacer.Observe(726, true, 1.8);
+  assert(pacer.Next(2.0).kind == ScrollPacer::Kind::wait);
+  pacer.Observe(726, false, 3.8);
+  assert(pacer.Next(3.9).kind == ScrollPacer::Kind::step);
+  pacer.Observe(726, false, 6.2);
+  assert(pacer.Next(6.3).kind == ScrollPacer::Kind::step);
+  pacer.Observe(726, false, 8.6);
+  assert(pacer.Next(8.7).kind == ScrollPacer::Kind::step);
+  pacer.Observe(726, false, 11.0);
+  auto bottom = pacer.Next(11.1);
+  assert(bottom.kind == ScrollPacer::Kind::stop);
+  assert(bottom.reason.find("底部") != std::string::npos);
+
   std::cout << "Shared capture core: exact offsets, reverse/duplicate "
-               "rejection, no skipped seams, GIF stream, OCR join and "
-               "Paint-compatible clipboard DIBs passed\n";
+               "rejection, no skipped seams, GIF stream, OCR join, "
+               "Paint-compatible clipboard DIBs, periodic scroll stitch and "
+               "smooth-scroll pacing passed\n";
 }
