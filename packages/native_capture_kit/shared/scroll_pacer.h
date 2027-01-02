@@ -5,7 +5,8 @@ namespace native_capture_kit {
 
 // Paces automatic scrolling against captured stitch height. Chrome smooth-scroll
 // produces temporary overlap mismatches, so a single unsettled frame must not
-// end the capture.
+// end the capture. A persistent mismatch after the stitch has already grown
+// must also not wait until the 180-second hard limit.
 class ScrollPacer {
 public:
   enum class Kind { wait, step, stop };
@@ -35,8 +36,12 @@ public:
       return now - began_ > 4 ? Stop("未收到画面，停止自动滚动") : Wait();
     if (sent_ >= 0) {
       if (height_ > before_) {
-        // Wait until the stitch height is stable and the latest frame matches.
-        if (mismatch_ || now - last_change_ < 0.45)
+        if (now - last_change_ < 0.45)
+          return Wait();
+        // A later frame can keep failing overlap (overlay, clock, blend)
+        // after the stitch has already grown. Wait briefly, then continue
+        // instead of stalling until the hard time limit.
+        if (mismatch_ && now - sent_ < 2.5)
           return Wait();
         still_ = 0;
         advanced_ = true;

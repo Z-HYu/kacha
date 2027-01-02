@@ -196,6 +196,28 @@ int main() {
   assert(bottom.kind == ScrollPacer::Kind::stop);
   assert(bottom.reason.find("底部") != std::string::npos);
 
+  // A +17 px stitch followed by a persistent mismatch must not wait until the
+  // 180-second hard limit. After a bounded settle it should step again.
+  ScrollPacer stalled;
+  stalled.Begin(0);
+  stalled.Observe(550, false, 0.1);
+  assert(stalled.Next(0.2).kind == ScrollPacer::Kind::step);
+  stalled.Observe(567, true, 0.5);
+  assert(stalled.Next(1.0).kind == ScrollPacer::Kind::wait);
+  assert(stalled.Next(2.0).kind == ScrollPacer::Kind::wait);
+  assert(stalled.Next(2.8).kind == ScrollPacer::Kind::step);
+  stalled.Observe(567, true, 3.0);
+  assert(stalled.Next(5.1).kind == ScrollPacer::Kind::step);
+  stalled.Observe(567, true, 5.3);
+  assert(stalled.Next(7.4).kind == ScrollPacer::Kind::step);
+  stalled.Observe(567, true, 7.6);
+  assert(stalled.Next(9.7).kind == ScrollPacer::Kind::step);
+  stalled.Observe(567, true, 9.9);
+  auto mismatch_stop = stalled.Next(12.0);
+  assert(mismatch_stop.kind == ScrollPacer::Kind::stop);
+  assert(mismatch_stop.reason.find("拼接") != std::string::npos);
+  assert(stalled.Next(20).kind == ScrollPacer::Kind::stop);
+
   std::cout << "Shared capture core: exact offsets, reverse/duplicate "
                "rejection, no skipped seams, GIF stream, OCR join, "
                "Paint-compatible clipboard DIBs, periodic scroll stitch and "

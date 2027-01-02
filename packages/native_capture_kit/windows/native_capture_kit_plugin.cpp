@@ -126,6 +126,7 @@ struct NativeCaptureKitPlugin::Impl {
   POINT scroll_point{};
   POINT scroll_cursor{};
   bool scroll_cursor_parked = false;
+  bool pins_concealed = false;
   RECT scroll_bounds{};
   int scroll_height = 0;
   bool scroll_mismatch = false;
@@ -692,6 +693,16 @@ struct NativeCaptureKitPlugin::Impl {
     ShowWindow(control, SW_SHOWNOACTIVATE);
     live_windows.push_back(control);
   }
+  void SetPinsConcealed(bool concealed) {
+    pins_concealed = concealed;
+    for (auto pin : pins) {
+      if (!IsWindow(pin))
+        continue;
+      SetWindowDisplayAffinity(pin, concealed ? WDA_EXCLUDEFROMCAPTURE
+                                              : WDA_NONE);
+      ShowWindow(pin, concealed ? SW_HIDE : SW_SHOWNOACTIVATE);
+    }
+  }
   void CloseLiveControls() {
     KillTimer(hwnd, kScrollTimer);
     scroll_target = nullptr;
@@ -699,6 +710,8 @@ struct NativeCaptureKitPlugin::Impl {
       RestoreScrollCursor(scroll_cursor);
       scroll_cursor_parked = false;
     }
+    if (pins_concealed)
+      SetPinsConcealed(false);
     for (auto w : live_windows)
       if (IsWindow(w))
         DestroyWindow(w);
@@ -1461,6 +1474,9 @@ void NativeCaptureKitPlugin::StartLiveCapture(
     cleaned = true;
     i.HideMainWindow();
     SetWindowDisplayAffinity(i.hwnd, WDA_EXCLUDEFROMCAPTURE);
+    // Topmost pins can sit above Chrome, steal SendInput wheel events, and
+    // freeze non-scrolling pixels into the stitch. Hide them for the session.
+    i.SetPinsConcealed(true);
     DwmFlush();
     if (config.mode() == "scroll") {
       i.scroll_point = {(global.left + global.right) / 2,
